@@ -1,0 +1,78 @@
+import asyncio, re, json
+from playwright.async_api import async_playwright
+URL='http://localhost:8000/'
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        ctx = await b.new_context(viewport={'width':1440,'height':900}, accept_downloads=True)
+        pg = await ctx.new_page(); errs=[]
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and 'TUNNEL' not in m.text and 'fonts' not in m.text else None)
+        await pg.add_init_script("window.open=()=>null")
+        await pg.goto(URL); await pg.wait_for_selector('text=Sign in')
+        await pg.screenshot(path='/tmp/s_login.png')
+        await pg.get_by_label('Username').fill('admin'); await pg.get_by_label('Password').fill('wrong')
+        await pg.get_by_role('button', name='Sign in').click(); await pg.wait_for_selector('[role=alert]'); print('bad login:', await pg.locator('[role=alert]').inner_text())
+        await pg.get_by_label('Password').fill('Temp#12345'); await pg.get_by_role('button', name='Sign in').click()
+        await pg.wait_for_selector('text=Set a new password')
+        await pg.get_by_label('Current password').fill('Temp#12345'); await pg.get_by_label('New password (8+ characters)').fill('Factory@2026')
+        await pg.get_by_role('button', name='Save password').click(); await pg.wait_for_selector('h1'); await pg.wait_for_timeout(1500)
+        await pg.get_by_role('button', name='Dismiss').click()
+        await pg.screenshot(path='/tmp/s_dash_empty.png')
+        # invoice
+        await pg.locator('aside nav button', has_text='New invoice').click()
+        await pg.get_by_placeholder('Customer or firm name').fill('Sri Lakshmi Interiors')
+        await pg.get_by_placeholder('Used to send the invoice on WhatsApp').fill('9876543210')
+        await pg.get_by_label('Product description line 1').fill('Walnut laminate')
+        await pg.get_by_label('Height line 1').fill('7'); await pg.get_by_label('Width line 1').fill('4'); await pg.get_by_label('Quantity line 1').fill('2')
+        await pg.get_by_label('Advance received').fill('1000') if await pg.get_by_label('Advance received').count() else None
+        await pg.get_by_role('button', name='Save invoice').click()
+        await pg.wait_for_selector('text=JW-0001 saved'); print('saved JW-0001')
+        await pg.get_by_role('button', name='Done').click(); await pg.wait_for_timeout(500)
+        await pg.get_by_label('Payment amount').fill('2000'); await pg.get_by_role('button', name='Record').click()
+        await pg.wait_for_selector('text=Payment of'); print('payment ok')
+        await pg.get_by_label('Payment amount').fill('999999'); await pg.get_by_role('button', name='Record').click()
+        await pg.wait_for_timeout(800); print('overpay clamped, status paid:', await pg.get_by_text('Paid', exact=True).count() > 0)
+        await pg.screenshot(path='/tmp/s_drawer.png')
+        await pg.get_by_label('Close details').click()
+        # staff user
+        await pg.locator('aside nav button', has_text='Settings').click(); await pg.wait_for_selector('text=Team & logins')
+        await pg.get_by_label('Username', exact=True).fill('ravi'); await pg.get_by_label('Full name').fill('Ravi Kumar'); await pg.get_by_label('Password (8+)').fill('StaffPass#1')
+        await pg.get_by_role('button', name='Add user').click(); await pg.wait_for_selector('text=User added'); print('staff created')
+        await pg.screenshot(path='/tmp/s_settings.png', full_page=True)
+        # target
+        await pg.locator('aside nav button', has_text='Targets').click()
+        await pg.get_by_label('Revenue target').fill('200000') if await pg.get_by_label('Revenue target').count() else await pg.locator('input').nth(4).fill('200000')
+        await pg.get_by_role('button', name='Save target').click(); await pg.wait_for_selector('text=Target saved'); print('target saved')
+        # --- second browser: staff
+        ctx2 = await b.new_context(viewport={'width':1440,'height':900}); st = await ctx2.new_page()
+        st.on('pageerror', lambda e: errs.append('staff: '+str(e)))
+        await st.add_init_script("window.open=()=>null")
+        await st.goto(URL); await st.get_by_label('Username').fill('ravi'); await st.get_by_label('Password').fill('StaffPass#1')
+        await st.get_by_role('button', name='Sign in').click(); await st.wait_for_selector('h1'); await st.wait_for_timeout(1500)
+        await st.get_by_role('button', name='Dismiss').click()
+        nav = await st.locator('aside nav').inner_text(); print('staff nav has Settings:', 'Settings' in nav, '| Price list:', 'Price list' in nav)
+        await st.locator('aside nav button', has_text='Invoices').click(); await st.wait_for_selector('text=Sri Lakshmi Interiors'); print('staff sees admin invoice')
+        await st.get_by_text('Sri Lakshmi Interiors').first.click(); await st.wait_for_timeout(400)
+        print('staff sees Delete:', await st.get_by_role('button', name='Delete').count())
+        await st.get_by_label('Close details').click()
+        await st.locator('aside nav button', has_text='Targets').click()
+        print('staff target button:', await st.get_by_role('button', name=re.compile('Admin only|Save target')).first.inner_text())
+        await st.screenshot(path='/tmp/s_staff_targets.png')
+        # staff creates invoice -> admin should see after poll
+        await st.locator('aside nav button', has_text='New invoice').click()
+        await st.get_by_placeholder('Customer or firm name').fill('Staff Customer')
+        await st.get_by_label('Height line 1').fill('3'); await st.get_by_label('Width line 1').fill('3')
+        await st.get_by_role('button', name='Save invoice').click(); await st.wait_for_selector('text=JW-0002 saved'); print('staff saved JW-0002')
+        await pg.locator('aside nav button', has_text='Invoices').click()
+        await pg.wait_for_timeout(100)
+        await pg.evaluate("window.dispatchEvent(new Event('focus'))")
+        await pg.wait_for_selector('text=Staff Customer', timeout=15000); print('admin sees staff invoice via sync')
+        # backup download + restore of legacy file
+        await pg.locator('aside nav button', has_text='Settings').click()
+        async with pg.expect_download() as d:
+            await pg.get_by_role('button', name='Download backup').click()
+        dl = await d.value; await dl.save_as('/tmp/backup.json'); print('backup', dl.suggested_filename, len(json.load(open('/tmp/backup.json'))['invoices']), 'invoices')
+        print('errors:', errs)
+        await b.close()
+asyncio.run(main())

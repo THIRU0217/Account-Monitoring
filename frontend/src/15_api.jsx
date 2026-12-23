@@ -1,0 +1,58 @@
+/* =====================================================================
+   API client (FastAPI backend). The token lives in localStorage; the data does not.
+   ===================================================================== */
+const TOKEN_KEY = 'mas-token';
+const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } };
+const setToken = t => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch (e) {} };
+
+function errText(body, status) {
+  const d = body && body.detail;
+  if (typeof d === 'string') return d;
+  if (Array.isArray(d) && d.length) {
+    const first = d[0], field = (first.loc || []).filter(x => x !== 'body').slice(-1)[0];
+    return `${field ? field + ': ' : ''}${first.msg || 'Invalid value'}`.replace('String should have at least 1 character', 'is required');
+  }
+  return status >= 500 ? 'Server problem. Please try again in a moment.' : 'Request failed.';
+}
+
+async function api(method, path, body) {
+  let res;
+  try {
+    res = await fetch('/api' + path, {
+      method, headers:{ 'Content-Type':'application/json', ...(getToken() ? { Authorization:'Bearer ' + getToken() } : {}) },
+      body:body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    const err = new Error('Cannot reach the server. Check the connection and try again.'); err.offline = true; throw err;
+  }
+  let data = null;
+  const text = await res.text();
+  try { data = text ? JSON.parse(text) : null; } catch (e) {}
+  if (res.status === 401 && path !== '/auth/login') { setToken(''); window.dispatchEvent(new Event('mas-logout')); }
+  if (!res.ok) { const err = new Error(errText(data, res.status)); err.status = res.status; throw err; }
+  return data;
+}
+const GET = p => api('GET', p), POST = (p, b) => api('POST', p, b === undefined ? {} : b), PUT = (p, b) => api('PUT', p, b), PATCH = (p, b) => api('PATCH', p, b), DEL = p => api('DELETE', p);
+
+async function downloadFile(path, name, failText) {
+  const res = await fetch('/api' + path, { headers:{ Authorization:'Bearer ' + getToken() } });
+  if (!res.ok) throw new Error(failText);
+  const blob = await res.blob(), url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+const downloadBackup = () => downloadFile('/backup', `mas-accounts-backup-${today()}.json`, 'Could not create the backup.');
+
+/* dryRun=true only checks the file and reports what would be added */
+async function uploadExcel(file, dryRun) {
+  const body = new FormData(); body.append('file', file);
+  let res;
+  try { res = await fetch('/api/excel/import?dry_run=' + dryRun, { method:'POST', headers:{ Authorization:'Bearer ' + getToken() }, body }); }
+  catch (e) { throw new Error('Could not upload. Check the connection; if you edited the file after choosing it, choose it again.'); }
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  if (res.status === 401) { setToken(''); window.dispatchEvent(new Event('mas-logout')); }
+  if (!res.ok) throw new Error(errText(data, res.status));
+  return data;
+}
