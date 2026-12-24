@@ -425,6 +425,53 @@ function TemplateCard({ settings, onSave }) {
   );
 }
 
+function ClearRangeCard({ fy, onDone, notify }) {
+  const [range, setRange] = useState(() => rangeFor('month', today(), fy));
+  const [what, setWhat] = useState({ invoices:true, expenses:true, targets:false });
+  const [res, setRes] = useState(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const key = `${range.start}|${range.end}|${what.invoices}|${what.expenses}|${what.targets}`;
+  useEffect(() => { setRes(null); setErr(''); }, [key]); // a different range or choice needs a fresh preview
+  const body = dryRun => ({ start:range.start, end:range.end, ...what, dryRun });
+  const preview = async () => { setBusy(true); setErr(''); try { setRes(await POST('/admin/clear-range', body(true))); } catch (e) { setErr(e.message); } setBusy(false); };
+  const clearNow = async () => {
+    setBusy(true); setErr('');
+    try { const r = await POST('/admin/clear-range', body(false)); setRes(null); notify(`Cleared ${r.invoices + r.proformas} bill(s) and ${r.expenses} expense(s) from ${fmtDate(range.start)} to ${fmtDate(range.end)}`); await onDone(); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  const none = res && !res.invoices && !res.proformas && !res.expenses && !res.targets;
+  const box = (k, label) => <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={what[k]} onChange={e => setWhat(w => ({ ...w, [k]:e.target.checked }))} />{label}</label>;
+  return (
+    <section className="card">
+      <h2 className="h-title mb-1">Clear data for a date range</h2>
+      <p className="mb-4 text-sm text-muted">Pick the dates on the calendar, see exactly what would be removed, then confirm. Invoice numbers already used are not handed out again. This cannot be undone, so download a backup first.</p>
+      <RangePicker range={range} setRange={setRange} fyStart={fy} />
+      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+        {box('invoices', 'Invoices and proformas (with their payments and reminders)')}{box('expenses', 'Expenses')}{box('targets', 'Targets inside these dates')}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" disabled={busy || !(what.invoices || what.expenses || what.targets)} onClick={preview} className="btn btn-soft disabled:opacity-40"><Icon name="eye" size={15} />Show what will be cleared</button>
+        <button type="button" onClick={() => downloadBackup().then(() => notify('Backup downloaded.')).catch(e => setErr(e.message))} className="btn btn-ghost"><Icon name="download" size={15} />Download backup first</button>
+      </div>
+      {err && <p role="alert" className="mt-3 text-sm font-semibold text-rose-600">{err}</p>}
+      {res && (
+        <div className="mt-4 rounded-2xl bg-sand/70 p-4 text-sm">
+          {none ? <p className="font-semibold text-navy">Nothing found between {fmtDate(range.start)} and {fmtDate(range.end)}.</p> : <>
+            <p className="font-bold text-navy">From {fmtDate(range.start)} to {fmtDate(range.end)} this will remove:</p>
+            <ul className="mt-2 space-y-1">
+              {what.invoices && <li><b>{res.invoices}</b> invoice{res.invoices === 1 ? '' : 's'} worth <b>{inr2(res.billed)}</b>{res.proformas > 0 && <> and <b>{res.proformas}</b> proforma{res.proformas === 1 ? '' : 's'}</>}, with <b>{res.payments}</b> payment{res.payments === 1 ? '' : 's'} ({inr2(res.paid)}) and {res.reminders} reminder{res.reminders === 1 ? '' : 's'}</li>}
+              {what.expenses && <li><b>{res.expenses}</b> expense{res.expenses === 1 ? '' : 's'} totalling <b>{inr2(res.expenseTotal)}</b></li>}
+              {what.targets && <li><b>{res.targets}</b> target{res.targets === 1 ? '' : 's'}</li>}
+            </ul>
+            {res.sample.length > 0 && <div className="mt-3 text-xs text-muted">{res.sample.map(x => <div key={x.no}>{x.no} · {fmtDate(x.date)} · {x.customer} · {inr2(x.total)}</div>)}{res.invoices + res.proformas > res.sample.length && <div>…and {res.invoices + res.proformas - res.sample.length} more</div>}</div>}
+            <div className="mt-4"><ConfirmButton onConfirm={clearNow} label="Clear these records" icon="trash" className="btn btn-danger-ghost" /></div>
+          </>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onImported, notify, go }) {
   const { customColumns, hiddenColumns, columnOrder, paymentModes, terms, ...plain } = db.settings; // the columns card saves these itself
   const base = { ...plain, nextNo:db.nextNo, nextProNo:db.nextProNo };
@@ -515,6 +562,7 @@ function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onI
           <ConfirmButton onConfirm={async () => { try { await onClear(); setMsg('All invoices, expenses and targets cleared.'); } catch (e) { setMsg(e.message); } }} label="Clear all data" icon="trash" className="btn btn-danger-ghost" />
         </div>
       </section>
+      <ClearRangeCard fy={db.settings.fyStart || 1} onDone={onImported} notify={notify} />
       <section className="card flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="h-title mb-1">Activity log</h2><p className="text-sm text-muted">Who did what, per person and per day, with filters.</p></div>
         <button type="button" onClick={() => go('team')} className="btn btn-soft"><Icon name="users" size={15} />Open Team activity</button>

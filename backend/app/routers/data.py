@@ -468,6 +468,57 @@ def clear_all(db: Session = Depends(get_db), admin: User = Depends(admin_user)):
     return {"ok": True}
 
 
+class ClearRangeIn(BaseModel):
+    start: dt.date
+    end: dt.date
+    invoices: bool = True   # invoices and proformas dated in the range, with their payments and reminders
+    expenses: bool = True   # expenses dated in the range
+    targets: bool = False   # targets that start and end inside the range
+    dryRun: bool = True     # true: only report what would be removed
+
+
+@router.post("/admin/clear-range")
+def clear_range(body: ClearRangeIn, db: Session = Depends(get_db), admin: User = Depends(admin_user)):
+    """Removes data between two dates (admin only). The default only reports what would go, so nothing is deleted by accident.
+    Invoice numbers are not reused: the counters are left alone."""
+    if body.end < body.start:
+        raise HTTPException(400, "The end date is before the start date.")
+    if not (body.invoices or body.expenses or body.targets):
+        raise HTTPException(400, "Choose what to clear: invoices, expenses or targets.")
+    out = {"invoices": 0, "proformas": 0, "billed": 0.0, "payments": 0, "paid": 0.0, "reminders": 0, "expenses": 0, "expenseTotal": 0.0, "targets": 0, "sample": []}
+    if body.invoices:
+        invs = db.execute(select(Invoice).options(selectinload(Invoice.payments), selectinload(Invoice.reminders))
+                          .where(Invoice.date.between(body.start, body.end)).order_by(Invoice.date, Invoice.id)).scalars().all()
+        for i in invs:
+            t = invoice_totals(i)
+            out["proformas" if i.doc_type == "proforma" else "invoices"] += 1
+            out["billed"] += t["total"] if i.doc_type == "invoice" else 0
+            out["payments"] += len(i.payments); out["paid"] += sum(f(p.amount) for p in i.payments); out["reminders"] += len(i.reminders)
+            if len(out["sample"]) < 8:
+                out["sample"].append({"no": i.no, "date": iso(i.date), "customer": i.customer, "total": round(t["total"], 2)})
+    if body.expenses:
+        n, amt = db.execute(select(func.count(), func.sum(Expense.amount)).where(Expense.date.between(body.start, body.end))).one()
+        out["expenses"], out["expenseTotal"] = n, f(amt)
+    if body.targets:
+        out["targets"] = db.execute(select(func.count()).select_from(Target).where(Target.start >= body.start, Target.end <= body.end)).scalar_one()
+    for k in ("billed", "paid", "expenseTotal"):
+        out[k] = round(out[k], 2)
+    out["dryRun"] = body.dryRun
+    if body.dryRun:
+        return out
+    if body.invoices:
+        db.execute(delete(Invoice).where(Invoice.date.between(body.start, body.end)))
+    if body.expenses:
+        db.execute(delete(Expense).where(Expense.date.between(body.start, body.end)))
+    if body.targets:
+        db.execute(delete(Target).where(Target.start >= body.start, Target.end <= body.end))
+    audit(db, admin, "data.clear_range", f"{body.start}..{body.end}",
+          f"{out['invoices']} invoices, {out['proformas']} proformas, {out['payments']} payments ({out['paid']:.2f}), {out['expenses']} expenses ({out['expenseTotal']:.2f}), {out['targets']} targets")
+    touch(db)
+    db.commit()
+    return out
+
+
 @router.get("/audit")
 def audit_log(user: str = "", action: str = "", date_from: dt.date | None = Query(default=None, alias="from"), date_to: dt.date | None = Query(default=None, alias="to"),
               offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1), db: Session = Depends(get_db), _: User = Depends(admin_user)):
