@@ -79,10 +79,10 @@ function ExpensesPage({ db, year, onAdd, onDelete, canDelete }) {
           <div className="mb-3 flex items-center justify-between"><h2 className="h-title">Expenses · {year}</h2><p className="text-sm text-muted">Total <b className="text-navy">{inr(total)}</b></p></div>
           {list.length === 0 ? <EmptyState icon="wallet" title={`No expenses for ${year}`} text="Add your first expense above." /> : (
             <div className="max-h-[520px] overflow-auto"><table className="w-full text-left text-sm">
-              <thead className="sticky top-0 bg-white"><tr className="border-b border-line"><th className="th">Date</th><th className="th">Category</th><th className="th">Note</th><th className="th text-right">Amount</th><th className="th" /></tr></thead>
+              <thead className="sticky top-0 bg-white"><tr className="border-b border-line"><th className="th">Date</th><th className="th">Category</th><th className="th">Note</th><th className="th">By</th><th className="th text-right">Amount</th><th className="th" /></tr></thead>
               <tbody>{list.map(e => (
                 <tr key={e.id} className="border-b border-line/60 hover:bg-sand/50">
-                  <td className="td text-muted">{fmtDate(e.date)}</td><td className="td">{e.cat}</td><td className="td text-muted">{e.desc || '—'}</td>
+                  <td className="td text-muted">{fmtDate(e.date)}</td><td className="td">{e.cat}</td><td className="td text-muted">{e.desc || '—'}</td><td className="td text-xs text-muted">{e.createdBy || '—'}</td>
                   <td className="td text-right font-semibold">{inr(e.amount)}</td>
                   <td className="td text-right">{canDelete && <ConfirmButton onConfirm={() => onDelete(e.id)} className="btn btn-danger-ghost !px-3 !py-1.5" />}</td>
                 </tr>))}</tbody>
@@ -179,13 +179,14 @@ function UsersCard({ me, notify }) {
       <p className="mb-4 text-sm text-muted"><b>Admin</b> can do everything. <b>Staff</b> can create invoices, record payments, add expenses and send WhatsApp messages, but cannot delete, change targets, prices or settings.</p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-left text-sm">
-          <thead><tr className="border-b border-line"><th className="th">Username</th><th className="th">Name</th><th className="th">Role</th><th className="th">Status</th><th className="th" /></tr></thead>
+          <thead><tr className="border-b border-line"><th className="th">Username</th><th className="th">Name</th><th className="th">Role</th><th className="th">Status</th><th className="th">Last sign-in</th><th className="th" /></tr></thead>
           <tbody>{users.map(u => (
             <tr key={u.id} className="border-b border-line/60">
               <td className="td font-bold text-navy">{u.username}{u.id === me.id && <span className="ml-2 text-xs font-medium text-muted">(you)</span>}</td>
               <td className="td">{u.fullName || '—'}</td>
               <td className="td"><Tag tone={u.role === 'admin' ? 'gold' : 'slate'}>{u.role}</Tag></td>
               <td className="td">{u.active ? <Tag tone="teal">Active</Tag> : <Tag tone="rose">Disabled</Tag>}</td>
+              <td className="td text-xs text-muted">{u.lastLogin ? new Date(u.lastLogin).toLocaleString('en-IN', { dateStyle:'medium', timeStyle:'short' }) : 'Never'}</td>
               <td className="td text-right whitespace-nowrap">
                 {u.id !== me.id && <button onClick={() => patch(u, { active:!u.active }, u.active ? 'User disabled' : 'User enabled')} className="btn btn-soft !px-3 !py-1.5">{u.active ? 'Disable' : 'Enable'}</button>}
                 <button onClick={() => { const pw = window.prompt(`New password for ${u.username} (min 8 characters)`); if (pw) patch(u, { password:pw }, 'Password reset'); }} className="btn btn-ghost !px-3 !py-1.5">Reset password</button>

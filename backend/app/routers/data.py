@@ -174,8 +174,14 @@ def create_invoice(body: InvoiceIn, db: Session = Depends(get_db), user: User = 
 @router.patch("/invoices/{no:path}")
 def patch_invoice(no: str, body: InvoicePatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
     inv = _get_invoice(db, no)
+    changes = []
     for k, v in body.model_dump(exclude_none=True).items():
-        setattr(inv, k, v.strip())
+        v, old = v.strip(), getattr(inv, k) or ""
+        if v != old:
+            changes.append(f"{k}: '{old[:80]}' -> '{v[:80]}'")
+            setattr(inv, k, v)
+    if changes:
+        audit(db, user, "invoice.patch", inv.no, "; ".join(changes))
     touch(db)
     db.commit()
     return ser_invoice(inv)
@@ -223,6 +229,7 @@ def convert(no: str, db: Session = Depends(get_db), user: User = Depends(current
 def log_reminder(no: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
     inv = _get_invoice(db, no)
     inv.reminders.append(Reminder(date=today(), sent_by=user.username))
+    audit(db, user, "reminder.send", no, inv.customer)
     touch(db)
     db.commit()
     return ser_invoice(_get_invoice(db, no))

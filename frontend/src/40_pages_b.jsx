@@ -82,7 +82,7 @@ function InvoiceDrawer({ inv, settings, onClose, onPay, onDelete, onConvert, onS
         <div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-bold text-gold-dark">{inv.no}</span>{isPro(inv) ? <Tag tone="amber">Proforma</Tag> : <Tag tone="navy">Invoice</Tag>}<Tag tone={inv.billType === 'nongst' ? 'slate' : 'teal'}>{inv.billType === 'nongst' ? 'Non-GST' : 'GST'}</Tag></div>
           <h2 className="mt-1 text-xl font-extrabold tracking-tight text-navy">{inv.customer}</h2>
-          <p className="text-sm text-muted">{fmtDate(inv.date)}</p>
+          <p className="text-sm text-muted">{fmtDate(inv.date)}{inv.createdBy ? <span className="text-xs"> · by {inv.createdBy}</span> : null}</p>
         </div>
         <div className="flex items-center gap-2"><Pill status={c.status} /><button onClick={onClose} aria-label="Close details" className="grid h-9 w-9 place-items-center rounded-full bg-sand text-muted hover:text-ink"><Icon name="x" size={16} /></button></div>
       </div>
@@ -139,7 +139,7 @@ function InvoiceDrawer({ inv, settings, onClose, onPay, onDelete, onConvert, onS
         <div>
           <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted">Payments</p>
           {inv.payments.length === 0 ? <p className="text-sm text-muted">No payments yet.</p> : (
-            <ul className="space-y-1.5 text-sm">{inv.payments.map((p, i) => <li key={i} className="flex justify-between rounded-xl bg-emerald-50/70 px-3 py-2"><span className="text-emerald-800">{p.date ? fmtDate(p.date) : `Payment ${i + 1}`}{p.mode ? <b className="ml-2 rounded-full bg-white px-2 py-0.5 text-xs">{p.mode}</b> : null}{p.ref ? <span className="ml-2 text-xs text-emerald-700/70">{p.ref}</span> : null}</span><b className="text-emerald-800">{inr2(p.amount)}</b></li>)}</ul>
+            <ul className="space-y-1.5 text-sm">{inv.payments.map((p, i) => <li key={i} className="flex justify-between rounded-xl bg-emerald-50/70 px-3 py-2"><span className="text-emerald-800">{p.date ? fmtDate(p.date) : `Payment ${i + 1}`}{p.mode ? <b className="ml-2 rounded-full bg-white px-2 py-0.5 text-xs">{p.mode}</b> : null}{p.ref ? <span className="ml-2 text-xs text-emerald-700/70">{p.ref}</span> : null}{p.createdBy ? <span className="ml-2 text-xs text-emerald-700/60">by {p.createdBy}</span> : null}</span><b className="text-emerald-800">{inr2(p.amount)}</b></li>)}</ul>
           )}
           {c.balance > 0.5 && (
             <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); const v = Math.min(c.balance, num(amt)); if (v > 0) { onPay(inv.no, v, mode, ref.trim()); setAmt(''); setRef(''); } }}>
@@ -155,7 +155,7 @@ function InvoiceDrawer({ inv, settings, onClose, onPay, onDelete, onConvert, onS
           )}
         </div>
 
-        {inv.reminders.length > 0 && <p className="text-xs text-muted">Reminders sent: {inv.reminders.map(r => fmtShort(r.date)).join(', ')}</p>}
+        {inv.reminders.length > 0 && <p className="text-xs text-muted">Reminders sent: {inv.reminders.map(r => fmtShort(r.date) + (r.sentBy ? ' by ' + r.sentBy : '')).join(', ')}</p>}
 
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
           {isPro(inv) && <ConfirmButton onConfirm={() => onConvert(inv.no)} label="Convert to tax invoice" icon="receipt" className="btn btn-primary" />}

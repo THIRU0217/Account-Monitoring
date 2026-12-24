@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from datetime import datetime, timezone
+
 from ..core import audit, ser_user, touch
 from ..db import get_db
 from ..models import User
@@ -48,8 +50,13 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     u = db.execute(select(User).where(func.lower(User.username) == name.lower())).scalar_one_or_none()
     if not u or not u.active or not verify_password(body.password, u.password_hash):
         login_failed(name, ip)
+        audit(db, name or "(blank)", "login.fail", detail="unknown user" if not u else "disabled" if not u.active else "wrong password")  # never the password
+        db.commit()
         raise HTTPException(401, "Wrong username or password.")
     login_ok(name, ip)
+    u.last_login = datetime.now(timezone.utc)
+    audit(db, u, "login.success")
+    db.commit()
     return {"token": make_token(u), "user": ser_user(u)}
 
 
@@ -95,10 +102,17 @@ def patch_user(uid: int, body: UserPatch, db: Session = Depends(get_db), admin: 
         raise HTTPException(404, "User not found.")
     if u.id == admin.id and (body.active is False or (body.role and body.role != "admin")):
         raise HTTPException(400, "You cannot remove your own admin access.")
-    if body.fullName is not None:
+    changed = []  # for the activity log. Passwords are never written to it.
+    if body.fullName is not None and body.fullName.strip() != u.full_name:
+        changed.append(f"name '{u.full_name}' -> '{body.fullName.strip()}'")
         u.full_name = body.fullName.strip()
-    if body.role:
+    if body.role and body.role != u.role:
+        changed.append(f"role {u.role} -> {body.role}")
         u.role = body.role
+    if body.active is not None and body.active != u.active:
+        changed.append("disabled" if not body.active else "enabled")
+    if body.password:
+        changed.append("password reset")
     if body.active is not None:
         if u.active and not body.active:
             u.token_version = (u.token_version or 0) + 1  # a user enabled again later does not get old tokens back
@@ -106,7 +120,7 @@ def patch_user(uid: int, body: UserPatch, db: Session = Depends(get_db), admin: 
     if body.password:
         u.password_hash, u.must_change = hash_password(body.password), True
         u.token_version = (u.token_version or 0) + 1
-    audit(db, admin, "user.update", u.username)
+    audit(db, admin, "user.update", u.username, "; ".join(changed) or "no change")
     touch(db)  # open screens refetch, so a changed role or status shows up
     db.commit()
     return ser_user(u)

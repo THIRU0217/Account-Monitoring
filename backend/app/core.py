@@ -196,7 +196,8 @@ def ser_target(t) -> dict:
 
 
 def ser_user(u: User) -> dict:
-    return {"id": u.id, "username": u.username, "fullName": u.full_name, "role": u.role, "active": u.active, "mustChange": u.must_change}
+    return {"id": u.id, "username": u.username, "fullName": u.full_name, "role": u.role, "active": u.active, "mustChange": u.must_change,
+            "lastLogin": u.last_login.isoformat() if u.last_login else None}
 
 
 # ---------- settings / counters / audit ----------
@@ -229,8 +230,10 @@ def touch(db: Session):
         db.add(Counter(name="version", value=1))
 
 
-def audit(db: Session, user: User, action: str, ref: str = "", detail: str = ""):
-    db.add(AuditLog(username=user.username, action=action, ref=ref, detail=detail[:1000]))
+def audit(db: Session, user: "User | str", action: str, ref: str = "", detail: str = ""):
+    """user is the signed-in user, or just a name for events with no account (a failed login)."""
+    name = user if isinstance(user, str) else user.username
+    db.add(AuditLog(username=name[:60], action=action[:40], ref=ref[:80], detail=detail[:1000]))
 
 
 def seed_defaults(db: Session):
