@@ -11,7 +11,7 @@ function RevExpChart({ series, year }) {
       { type:'line', label:'Profit', data:series.map(r => Math.round(r.profit)), borderColor:COLORS.teal, backgroundColor:COLORS.teal, tension:.35, pointRadius:3.5, borderWidth:2.5 },
     ] },
     options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false },
-      scales:{ x:{ grid:{ display:false } }, y:{ ticks:{ callback:moneyTick }, grid:gridY } },
+      scales:{ x:{ grid:{ display:false }, ticks:{ maxRotation:0 } }, y:{ ticks:{ callback:moneyTick }, grid:gridY } },
       plugins:{ legend:{ position:'bottom' }, tooltip:{ callbacks:{ label:moneyTip } } } },
   };
   return <ChartCanvas config={config} height={280} label={`Revenue, expenses and profit by month for ${year}`} />;
@@ -24,7 +24,7 @@ function TargetChart({ series, year }) {
       { type:'line', label:'Sales target', data:series.map(r => r.target === null ? null : Math.round(r.target)), borderColor:COLORS.coral, backgroundColor:COLORS.coral, borderDash:[7, 5], borderWidth:2.5, pointRadius:4, pointHoverRadius:6, tension:.15, spanGaps:false, order:1 },
     ] },
     options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false },
-      scales:{ x:{ grid:{ display:false } }, y:{ ticks:{ callback:moneyTick }, grid:gridY } },
+      scales:{ x:{ grid:{ display:false }, ticks:{ maxRotation:0 } }, y:{ ticks:{ callback:moneyTick }, grid:gridY } },
       plugins:{ legend:{ position:'bottom' }, tooltip:{ callbacks:{ label:ctx => ctx.parsed.y === null ? ' No target set' : moneyTip(ctx) } } } },
   };
   return <ChartCanvas config={config} height={280} label={`Monthly revenue against sales target for ${year}`} />;
@@ -105,7 +105,7 @@ function monthlyConfig(kind, style, series) {
   else if (kind === 'billed_vs_collected') datasets = [set('Sales billed (incl. GST)', 'billed', COLORS.navy), set('Money collected', 'collected', COLORS.teal)];
   else datasets = [set('Revenue (ex-GST)', 'revenue', COLORS.violet), { type:'line', label:'Sales target', data:series.map(r => r.target === null ? null : Math.round(r.target)), borderColor:COLORS.coral, backgroundColor:COLORS.coral, borderDash:[7, 5], borderWidth:2.5, pointRadius:4, tension:.15, spanGaps:false }];
   return { type:line ? 'line' : 'bar', data:{ labels:MONTHS, datasets },
-    options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false }, scales:{ x:{ grid:{ display:false } }, y:{ ticks:{ callback:moneyTick }, grid:gridY } },
+    options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false }, scales:{ x:{ grid:{ display:false }, ticks:{ maxRotation:0 } }, y:{ ticks:{ callback:moneyTick }, grid:gridY } },
       plugins:{ legend:{ position:'bottom' }, tooltip:{ callbacks:{ label:ctx => ctx.parsed.y === null ? ' No target set' : moneyTip(ctx) } } } } };
 }
 function shareConfig(style, rows) { // rows: [[name, amount]]
@@ -224,22 +224,21 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice, lay
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <RangePicker range={range} setRange={setRange} fyStart={fy} />
-        <div className="flex flex-wrap gap-2"><button onClick={() => setCustomize(true)} className="btn btn-soft"><Icon name="sliders" size={15} />Customize</button><button onClick={notice} className="btn btn-soft"><Icon name="bell" size={15} />Today's focus</button></div>
+        <div className="ml-auto flex flex-wrap gap-2"><button onClick={() => setCustomize(true)} className="btn btn-soft"><Icon name="sliders" size={15} />Customize</button><button onClick={notice} className="btn btn-soft"><Icon name="bell" size={15} />Today's focus</button></div>
       </div>
 
-      {show('metrics') && <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+      {show('metrics') && <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
         <StatChip icon="trend" tone="navy" label="Revenue (ex-GST)" value={inr(stats.revenue)} sub={eff ? <span><b className="text-navy">{Math.round(stats.revenue / eff.value * 100)}%</b> of {inr(eff.value)} target</span> : `${stats.count} invoices in this period`} />
         <StatChip icon="wallet" tone="teal" label="Collected" value={inr(stats.collected)} sub={<span><b className="text-navy">{rate}%</b> of {inr(stats.billed)} billed</span>} />
         <StatChip icon="receipt" tone="coral" label="Outstanding" value={inr(stats.outstanding)} sub={`${stats.openCount} invoice${stats.openCount === 1 ? '' : 's'} open`} />
         <StatChip icon="spark" tone="gold" label="Net profit" value={<span className={stats.profit < 0 ? 'text-rose-600' : ''}>{inr(stats.profit)}</span>} sub={`Expenses ${inr(stats.expenses)} · margin ${margin}%`} />
       </div>}
 
-      {show('quick') && <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {show('quick') && <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {[['Invoices', stats.count, 'file', 'GST ' + inr(stats.gst) + ' collected'], ['Sq.ft billed', stats.sqft.toFixed(0), 'tag', 'Job work area'], ['Average invoice', inr(stats.avg), 'trend', 'Ex-GST'], ['Proforma open', stats.proCount, 'receipt', inr(stats.proValue) + ' · not in revenue']].map(([l, v, ic, sub]) => (
-          <div key={l} className="flex items-center gap-3 rounded-2xl bg-white/60 px-4 py-3 ring-1 ring-navy/5">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-navy/[.07] text-navy"><Icon name={ic} size={17} /></span>
-            <div className="min-w-0"><div className="text-[11px] font-bold uppercase tracking-wider text-muted">{l}</div><div className="font-extrabold text-navy">{v}</div></div>
-            <div className="ml-auto hidden text-right text-[11px] text-muted lg:block">{sub}</div>
+          <div key={l} className="flex items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-mist text-navy"><Icon name={ic} size={17} /></span>
+            <div className="min-w-0"><div className="truncate text-[11px] font-bold uppercase tracking-wider text-muted">{l}</div><div className="font-extrabold text-navy">{v}</div><div className="truncate text-[11px] text-muted">{sub}</div></div>
           </div>
         ))}
       </div>}
@@ -293,9 +292,8 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice, lay
               {recent.map(inv => { const c = calc(inv); return (
                 <li key={inv.no}>
                   <button onClick={() => openInv(inv.no)} className="flex w-full items-center gap-3 py-3 text-left hover:bg-sand/50">
-                    <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-navy">{inv.customer}</span><span className="text-xs text-muted">{inv.no} · {fmtDate(inv.date)}</span></span>
-                    {isPro(inv) && <Tag tone="amber">Proforma</Tag>}
-                    <span className="font-bold text-navy">{inr(c.total)}</span><Pill status={c.status} />
+                    <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-navy">{inv.customer}</span><span className="block truncate text-xs text-muted">{inv.no} · {fmtDate(inv.date)}</span></span>
+                    <span className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">{isPro(inv) && <Tag tone="amber">Proforma</Tag>}<span className="font-bold text-navy">{inr(c.total)}</span><Pill status={c.status} /></span>
                   </button>
                 </li>); })}
             </ul>

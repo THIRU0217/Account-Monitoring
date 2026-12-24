@@ -25,7 +25,7 @@ function LoginScreen({ onDone }) {
   };
   return (
     <div className="side-bg grid min-h-screen place-items-center p-5">
-      <div className="anim-pop w-full max-w-md rounded-[28px] bg-white p-8 shadow-pop">
+      <div className="anim-pop w-full max-w-md rounded-2xl bg-white p-8 shadow-pop">
         <div className="flex flex-col items-center text-center">
           <Logo settings={{}} size={112} />
           <div className="mt-3 font-serif text-2xl font-semibold tracking-wide text-navy">MAS Interior Factory</div>
@@ -65,7 +65,7 @@ function PasswordModal({ forced, onClose, onDone, onSignOut }) {
 function NoticeCard({ n, onClose, go }) {
   const hasTarget = n.target > 0;
   return (
-    <div role="status" className="anim-slide-up fixed bottom-5 right-5 z-[65] w-[380px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-3xl bg-white shadow-pop ring-1 ring-navy/10">
+    <div role="status" className="anim-slide-up fixed bottom-5 right-5 z-[65] w-[380px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-white shadow-pop">
       <div className="flex items-center justify-between bg-gradient-to-r from-navy to-[#26385F] px-5 py-3 text-white">
         <div className="flex items-center gap-2 text-sm font-bold"><Icon name="spark" size={16} className="text-gold-light" />Today's focus</div>
         <button onClick={onClose} aria-label="Dismiss" className="grid h-7 w-7 place-items-center rounded-full bg-white/10 hover:bg-white/20"><Icon name="x" size={14} /></button>
@@ -210,7 +210,7 @@ function App({ boot, onLogout }) {
   const initials = (user.fullName || user.username).split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[272px_minmax(0,1fr)]">
-      {navOpen && <div className="fixed inset-0 z-40 bg-navy/50 backdrop-blur-sm lg:hidden" onClick={() => setNavOpen(false)} aria-hidden="true" />}
+      {navOpen && <div className="fixed inset-0 z-40 bg-navy/50 lg:hidden" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <aside className={`${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[272px]' : 'hidden'} side-bg flex-col overflow-y-auto text-white lg:sticky lg:top-0 lg:flex lg:h-screen`}>
         <div className="flex flex-col items-center px-6 pb-4 pt-7 text-center">
           <Logo settings={s} size={104} />
@@ -244,10 +244,10 @@ function App({ boot, onLogout }) {
       <div className="min-w-0">
         {online && syncErr && <div role="status" className="bg-amber-500 px-5 py-2 text-center text-sm font-semibold text-white">Could not refresh the latest data. Retrying…</div>}
         {!online && <div role="alert" className="bg-rose-600 px-5 py-2 text-center text-sm font-semibold text-white">Cannot reach the server. Check your connection. Nothing will be saved until it is back.</div>}
-        <header className="sticky top-0 z-30 border-b border-navy/5 bg-white/75 backdrop-blur-xl">
+        <header className="sticky top-0 z-30 border-b border-line bg-white">
           <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-3 px-5 py-4 md:px-8">
             <div className="flex items-center gap-3">
-              <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="grid h-10 w-10 place-items-center rounded-full bg-navy/[.06] lg:hidden"><Icon name="menu" size={18} /></button>
+              <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="grid h-10 w-10 place-items-center rounded-full bg-mist lg:hidden"><Icon name="menu" size={18} /></button>
               <div><h1 className="text-[26px] font-extrabold leading-tight tracking-tight text-navy">{title}</h1><p className="text-sm text-muted">{sub}</p></div>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -256,10 +256,10 @@ function App({ boot, onLogout }) {
                   <select value={year} onChange={e => setYear(e.target.value)} className="input !w-auto !rounded-full font-bold">{years.map(y => <option key={y} value={String(y)}>{y}</option>)}</select>
                 </label>
               )}
-              <button onClick={() => setNotice(n => !n)} aria-label="Today's focus" title="Today's focus" className="relative grid h-10 w-10 place-items-center rounded-full bg-navy/[.06] text-navy hover:bg-navy/10"><Icon name="bell" size={18} /><i className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-gold" /></button>
+              <button onClick={() => setNotice(n => !n)} aria-label="Today's focus" title="Today's focus" className="relative grid h-10 w-10 place-items-center rounded-full bg-mist text-navy hover:bg-navy/10"><Icon name="bell" size={18} /><i className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-gold" /></button>
               {page !== 'new' && <button onClick={startNew} className="btn btn-primary"><Icon name="plus" size={16} />New invoice</button>}
               <div className="relative">
-                <button onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu" className="flex items-center gap-2 rounded-full bg-navy/[.06] py-1 pl-1 pr-3 text-sm font-semibold text-navy hover:bg-navy/10">
+                <button onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu" className="flex items-center gap-2 rounded-full bg-mist py-1 pl-1 pr-3 text-sm font-semibold text-navy hover:bg-navy/10">
                   <span className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-gold-light to-gold-dark text-xs font-extrabold text-navy">{initials}</span>{user.username}
                 </button>
                 {menu && (

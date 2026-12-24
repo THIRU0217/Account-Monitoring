@@ -54,7 +54,7 @@ const Tag = ({ tone = 'navy', children }) => {
 
 function Seg({ value, onChange, options, label }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex gap-1 rounded-full bg-navy/[.06] p-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex gap-1 rounded-full bg-mist p-1">
       {options.map(o => (
         <button key={o.v} type="button" role="radio" aria-checked={value === o.v} onClick={() => onChange(o.v)}
           className={`rounded-full px-4 py-2 text-sm font-semibold transition ${value === o.v ? 'bg-navy text-white shadow-sm' : 'text-muted hover:text-ink'}`}>{o.label}</button>
@@ -84,14 +84,14 @@ function Modal({ open, onClose, title, children, wide = false }) {
     return () => document.removeEventListener('keydown', h);
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  return ReactDOM.createPortal(
     <div className="fixed inset-0 z-[70] grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="absolute inset-0 bg-navy/55 backdrop-blur-sm" onClick={onClose} />
-      <div className={`anim-pop relative max-h-[92vh] w-full overflow-auto rounded-[28px] bg-white p-6 shadow-pop ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
+      <div className="absolute inset-0 bg-navy/50" onClick={onClose} />
+      <div className={`anim-pop relative max-h-[92vh] w-full overflow-auto rounded-2xl bg-white p-6 shadow-pop ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
         {onClose && <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full bg-sand text-muted hover:text-ink"><Icon name="x" size={16} /></button>}
         {children}
       </div>
-    </div>
+    </div>, document.body
   );
 }
 function Drawer({ open, onClose, children, label }) {
@@ -102,11 +102,11 @@ function Drawer({ open, onClose, children, label }) {
     return () => document.removeEventListener('keydown', h);
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  return ReactDOM.createPortal(
     <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={label}>
-      <div className="absolute inset-0 bg-navy/40 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="absolute inset-0 bg-navy/40" onClick={onClose} />
       <aside className="anim-slide absolute inset-y-0 right-0 flex w-full max-w-[480px] flex-col overflow-y-auto bg-white shadow-pop">{children}</aside>
-    </div>
+    </div>, document.body
   );
 }
 
@@ -120,6 +120,7 @@ function setupChart() {
   Chart.defaults.color = '#5A6070';
   Chart.defaults.plugins.legend.labels.usePointStyle = true;
   Chart.defaults.plugins.legend.labels.boxWidth = 8;
+  Chart.defaults.plugins.legend.labels.padding = 18;
   Chart.defaults.plugins.tooltip.backgroundColor = '#111B2E';
   Chart.defaults.plugins.tooltip.padding = 10;
   Chart.defaults.plugins.tooltip.cornerRadius = 10;
@@ -170,26 +171,26 @@ function RangePicker({ range, setRange, fyStart }) {
   };
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div role="radiogroup" aria-label="Duration" className="inline-flex gap-1 rounded-full bg-white/80 p-1 shadow-card ring-1 ring-navy/5">
+      <div role="radiogroup" aria-label="Duration" className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full border border-line bg-white p-1 shadow-card sm:gap-1">
         {types.map(([v, l]) => (
           <button key={v} role="radio" aria-checked={range.type === v} onClick={() => setType(v)}
-            className={`rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${range.type === v ? 'bg-navy text-white shadow-sm' : 'text-muted hover:text-ink'}`}>{l}</button>
+            className={`rounded-full px-2.5 py-1.5 text-sm font-semibold transition sm:px-3.5 ${range.type === v ? 'bg-navy text-white shadow-sm' : 'text-muted hover:text-ink'}`}>{l}</button>
         ))}
       </div>
       {range.type !== 'custom' ? (
         <>
-          <div className="inline-flex items-center gap-1 rounded-full bg-white/80 p-1 shadow-card ring-1 ring-navy/5">
+          <div className="inline-flex items-center gap-1 rounded-full border border-line bg-white p-1 shadow-card">
             <button aria-label="Previous period" onClick={() => setRange(shiftRange(range, -1, fyStart))} className="grid h-8 w-8 place-items-center rounded-full text-muted hover:bg-sand hover:text-ink"><Icon name="chevL" size={16} /></button>
             <span className="min-w-[150px] px-1 text-center text-sm font-bold text-navy">{rangeLabel(range, fyStart)}</span>
             <button aria-label="Next period" onClick={() => setRange(shiftRange(range, 1, fyStart))} className="grid h-8 w-8 place-items-center rounded-full text-muted hover:bg-sand hover:text-ink"><Icon name="chevR" size={16} /></button>
           </div>
-          <label className="inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 text-sm text-muted shadow-card ring-1 ring-navy/5">
+          <label className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-sm text-muted shadow-card">
             <Icon name="calendar" size={15} /><span className="sr-only">Jump to date</span>
             <input type="date" value={range.start} onChange={e => e.target.value && setRange(rangeFor(range.type, e.target.value, fyStart))} className="bg-transparent text-sm font-medium text-ink outline-none" />
           </label>
         </>
       ) : (
-        <div className="inline-flex flex-wrap items-center gap-2 rounded-full bg-white/80 px-4 py-1.5 shadow-card ring-1 ring-navy/5">
+        <div className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-2xl border border-line bg-white px-4 py-1.5 shadow-card sm:rounded-full">
           <Icon name="calendar" size={15} className="text-muted" />
           <label className="flex items-center gap-2 text-xs font-semibold text-muted">From
             <input type="date" value={range.start} onChange={e => { const v = e.target.value; if (v) setRange({ type:'custom', start:v, end:range.end < v ? v : range.end }); }} className="rounded-lg bg-sand px-2 py-1 text-sm font-medium text-ink outline-none focus:ring-2 focus:ring-gold/40" />
@@ -207,10 +208,10 @@ function RangePicker({ range, setRange, fyStart }) {
 function StatChip({ icon, tone, label, value, sub }) {
   const bg = { navy:'from-navy to-[#2A3F6E] text-gold-light', teal:'from-teal-600 to-teal-400 text-white', coral:'from-rose-500 to-orange-400 text-white', gold:'from-gold-dark to-gold text-white', violet:'from-violet-600 to-indigo-400 text-white', sky:'from-sky-600 to-sky-400 text-white' }[tone];
   return (
-    <div className="card relative overflow-hidden">
-      <div className={`mb-4 grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br shadow-md ${bg}`}><Icon name={icon} size={20} /></div>
+    <div className="card relative overflow-hidden !p-4 sm:!p-6">
+      <div className={`mb-3 grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br sm:mb-4 sm:h-11 sm:w-11 sm:rounded-2xl ${bg}`}><Icon name={icon} size={20} /></div>
       <p className="text-[11px] font-bold uppercase tracking-[.14em] text-muted">{label}</p>
-      <div className="mt-1.5 text-[28px] font-extrabold leading-tight tracking-tight text-navy">{value}</div>
+      <div className="mt-1.5 text-[22px] font-extrabold leading-tight tracking-tight text-navy sm:text-[28px]">{value}</div>
       {sub && <div className="mt-1.5 text-xs text-muted">{sub}</div>}
     </div>
   );

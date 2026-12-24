@@ -78,7 +78,7 @@ function InvoiceDrawer({ inv, settings, onClose, onPay, onVoid, onDelete, onConv
   useEffect(() => { setPhone(inv.phone || ''); setAmt(''); setMode(''); setRef(''); }, [inv.no]);
   return (
     <>
-      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-white/95 px-6 py-5 backdrop-blur">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-white px-6 py-5">
         <div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-bold text-gold-dark">{inv.no}</span>{isPro(inv) ? <Tag tone="amber">Proforma</Tag> : <Tag tone="navy">Invoice</Tag>}<Tag tone={inv.billType === 'nongst' ? 'slate' : 'teal'}>{inv.billType === 'nongst' ? 'Non-GST' : 'GST'}</Tag></div>
           <h2 className="mt-1 text-xl font-extrabold tracking-tight text-navy">{inv.customer}</h2>
@@ -218,7 +218,7 @@ function InvoicesPage({ db, selNo, setSelNo, onNew, drawerProps }) {
             <table className="w-full text-left text-sm">
               <thead><tr className="border-b border-line">
                 <SortTh k="no" sort={sort} setSort={setSort}>Invoice</SortTh><SortTh k="date" sort={sort} setSort={setSort}>Date</SortTh><SortTh k="customer" sort={sort} setSort={setSort}>Customer</SortTh>
-                <SortTh k="doc" sort={sort} setSort={setSort}>Proforma</SortTh><th className="th">Bill</th><th className="th">Type</th>
+                <SortTh k="doc" sort={sort} setSort={setSort}>Document</SortTh><th className="th">Bill</th><th className="th">Type</th>
                 <SortTh k="total" sort={sort} setSort={setSort} right>Total</SortTh><SortTh k="balance" sort={sort} setSort={setSort} right>Balance</SortTh><SortTh k="status" sort={sort} setSort={setSort}>Status</SortTh>
               </tr></thead>
               <tbody>

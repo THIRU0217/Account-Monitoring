@@ -164,7 +164,38 @@ function resizeImage(file, max, cb) {
   r.readAsDataURL(file);
 }
 
+function ResetPasswordModal({ user, onSave, onClose }) {
+  const [pw, setPw] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const make = () => { const a = new Uint32Array(3); crypto.getRandomValues(a); setPw('Mas' + Array.from(a, n => (n % 9000 + 1000)).join('') + '#'); };
+  const go = async e => { e.preventDefault(); setBusy(true); setErr(''); try { await onSave(pw); onClose(); } catch (x) { setErr(x.message); setBusy(false); } };
+  return (
+    <Modal open onClose={onClose} title={`Reset password for ${user.username}`}>
+      <h2 className="pr-10 text-xl font-extrabold tracking-tight text-navy">Reset password</h2>
+      <p className="mt-1 text-sm text-muted">Set a temporary password for <b className="text-navy">{user.fullName || user.username}</b>. They sign in with it and must choose their own straight away. Any device they are signed in on is signed out.</p>
+      <form onSubmit={go} className="mt-5 space-y-3">
+        <Field label="Temporary password (8+ characters)"><input autoFocus autoComplete="off" minLength={8} maxLength={72} className="input font-mono" value={pw} onChange={e => setPw(e.target.value)} required /></Field>
+        <button type="button" onClick={make} className="text-sm font-semibold text-gold-dark hover:underline">Suggest a password</button>
+        {err && <p role="alert" className="text-sm font-semibold text-rose-600">{err}</p>}
+        <div className="flex gap-2 pt-1"><button disabled={busy || pw.length < 8} className="btn btn-primary flex-1 disabled:opacity-40">{busy ? 'Saving…' : 'Reset password'}</button><button type="button" onClick={onClose} className="btn btn-soft">Cancel</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function ConfirmModal({ title, children, confirmLabel, danger, onConfirm, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); try { await onConfirm(); } finally { onClose(); } };
+  return (
+    <Modal open onClose={busy ? undefined : onClose} title={title}>
+      <h2 className="pr-10 text-xl font-extrabold tracking-tight text-navy">{title}</h2>
+      <div className="mt-2 text-sm text-muted">{children}</div>
+      <div className="mt-5 flex gap-2"><button disabled={busy} onClick={go} className={`btn flex-1 ${danger ? 'bg-rose-600 text-white hover:bg-rose-700' : 'btn-primary'}`}>{busy ? 'Working…' : confirmLabel}</button><button disabled={busy} onClick={onClose} className="btn btn-soft">Cancel</button></div>
+    </Modal>
+  );
+}
+
 function UsersCard({ me, notify }) {
+  const [reset, setReset] = useState(null);
   const [users, setUsers] = useState([]), [f, setF] = useState({ username:'', fullName:'', password:'', role:'staff' }), [err, setErr] = useState('');
   const load = () => GET('/users').then(setUsers).catch(e => setErr(e.message));
   useEffect(() => { load(); }, []);
@@ -189,7 +220,7 @@ function UsersCard({ me, notify }) {
               <td className="td text-xs text-muted">{u.lastLogin ? new Date(u.lastLogin).toLocaleString('en-IN', { dateStyle:'medium', timeStyle:'short' }) : 'Never'}</td>
               <td className="td text-right whitespace-nowrap">
                 {u.id !== me.id && <button onClick={() => patch(u, { active:!u.active }, u.active ? 'User disabled' : 'User enabled')} className="btn btn-soft !px-3 !py-1.5">{u.active ? 'Disable' : 'Enable'}</button>}
-                <button onClick={() => { const pw = window.prompt(`New password for ${u.username} (min 8 characters)`); if (pw) patch(u, { password:pw }, 'Password reset'); }} className="btn btn-ghost !px-3 !py-1.5">Reset password</button>
+                <button onClick={() => setReset(u)} className="btn btn-ghost !px-3 !py-1.5">Reset password</button>
               </td>
             </tr>))}</tbody>
         </table>
@@ -202,6 +233,7 @@ function UsersCard({ me, notify }) {
         <div className="flex items-end"><button className="btn btn-primary w-full">Add user</button></div>
       </form>
       {err && <p role="alert" className="mt-3 text-sm font-semibold text-rose-600">{err}</p>}
+      {reset && <ResetPasswordModal user={reset} onClose={() => setReset(null)} onSave={async pw => { await PATCH('/users/' + reset.id, { password:pw }); notify('Password reset. Give them the temporary password.'); load(); }} />}
     </section>
   );
 }
@@ -488,13 +520,14 @@ function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onI
     try { await onSave(patch, counters); setMsg('Settings saved.'); } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
+  const [restoreData, setRestoreData] = useState(null);
+  const doRestore = async () => { try { await onRestore(restoreData); setMsg('Backup restored.'); } catch (x) { setMsg(x.message); } };
   const restoreFile = e => {
     const f = e.target.files && e.target.files[0]; if (!f) return; e.target.value = '';
     const r = new FileReader();
     r.onload = async () => {
       let d; try { d = JSON.parse(r.result); if (!Array.isArray(d.invoices)) throw new Error('bad'); } catch (err) { setMsg('That file is not a valid backup.'); return; }
-      if (!window.confirm(`Restore ${d.invoices.length} invoices from this file? This REPLACES all current invoices, expenses and targets.`)) return;
-      try { await onRestore(d); setMsg('Backup restored.'); } catch (x) { setMsg(x.message); }
+      setRestoreData(d);
     };
     r.readAsText(f);
   };
@@ -567,6 +600,7 @@ function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onI
         <div><h2 className="h-title mb-1">Activity log</h2><p className="text-sm text-muted">Who did what, per person and per day, with filters.</p></div>
         <button type="button" onClick={() => go('team')} className="btn btn-soft"><Icon name="users" size={15} />Open Team activity</button>
       </section>
+      {restoreData && <ConfirmModal title="Restore this backup?" confirmLabel="Restore backup" danger onConfirm={doRestore} onClose={() => setRestoreData(null)}>This file has <b className="text-navy">{restoreData.invoices.length} invoices</b>. Restoring <b className="text-rose-600">replaces</b> all current invoices, expenses and targets with what is in the file. Download a backup of the current data first if you may need it.</ConfirmModal>}
     </div>
   );
 }
