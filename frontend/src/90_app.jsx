@@ -153,6 +153,7 @@ function App({ boot, onLogout }) {
     saving.current = false;
   };
   const recordPayment = async (no, amount, mode = '', ref = '') => { try { putInvoice(await POST(`/invoices/${encodeURIComponent(no)}/payments`, { amount, mode, ref })); setToast(`Payment of ${inr2(amount)} recorded`); afterWrite(); } catch (e) { fail(e); } };
+  const voidPayment = async (no, id) => { try { putInvoice(await DEL(`/invoices/${encodeURIComponent(no)}/payments/${id}`)); setToast('Payment voided'); afterWrite(); } catch (e) { fail(e); } };
   const deleteInvoice = async no => { try { await DEL('/invoices/' + encodeURIComponent(no)); setDb(d => ({ ...d, invoices:d.invoices.filter(i => i.no !== no) })); setSelNo(null); setToast(`Deleted ${no}`); afterWrite(); } catch (e) { fail(e); } };
   const convertInvoice = async no => {
     try {
@@ -188,7 +189,7 @@ function App({ boot, onLogout }) {
   const clearAll = async () => { await POST('/admin/clear'); setSelNo(null); await refetch(); };
 
   const shareInv = share ? db.invoices.find(i => i.no === share.no) : null;
-  const drawerProps = { settings:s, onPay:recordPayment, onDelete:deleteInvoice, onConvert:convertInvoice, onShare:inv => setShare({ no:inv.no, kind:'share' }), onRemind:inv => setShare({ no:inv.no, kind:'reminder' }), onPatch:patchInvoice, canDelete:admin };
+  const drawerProps = { settings:s, onPay:recordPayment, onVoid:voidPayment, onDelete:deleteInvoice, onConvert:convertInvoice, onShare:inv => setShare({ no:inv.no, kind:'share' }), onRemind:inv => setShare({ no:inv.no, kind:'reminder' }), onPatch:patchInvoice, canDelete:admin };
   const [title, sub] = TITLES[page];
   const years = [...new Set([+year, ...db.invoices.map(i => +i.date.slice(0, 4)), ...db.expenses.map(e => +e.date.slice(0, 4))])].sort((a, b) => a - b);
 

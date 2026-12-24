@@ -187,6 +187,21 @@ def patch_invoice(no: str, body: InvoicePatch, db: Session = Depends(get_db), us
     return ser_invoice(inv)
 
 
+# This must stay above delete_invoice: that route's {no:path} would also match ".../payments/5" and delete the whole invoice.
+@router.delete("/invoices/{no:path}/payments/{payment_id:int}")
+def void_payment(no: str, payment_id: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)):
+    """Removes a wrongly recorded payment (admin only). The invoice's paid amount, balance and status follow from what is left."""
+    inv = _get_invoice(db, no)
+    p = next((x for x in inv.payments if x.id == payment_id), None)
+    if not p:
+        raise HTTPException(404, "Payment not found on this invoice.")
+    audit(db, admin, "payment.void", no, f"{f(p.amount):.2f} on {iso(p.date)}, recorded by {p.created_by or 'unknown'}" + (f", {p.mode}" if p.mode else ""))
+    inv.payments.remove(p)  # delete-orphan removes the row
+    touch(db)
+    db.commit()
+    return ser_invoice(_get_invoice(db, no))
+
+
 @router.delete("/invoices/{no:path}")
 def delete_invoice(no: str, db: Session = Depends(get_db), admin: User = Depends(admin_user)):
     inv = _get_invoice(db, no)

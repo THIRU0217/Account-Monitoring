@@ -71,7 +71,7 @@ function ShareModal({ inv, kind, saved, settings, onClose, onPatch, onLog, onVie
 }
 
 /* ---------- invoice detail drawer ---------- */
-function InvoiceDrawer({ inv, settings, onClose, onPay, onDelete, onConvert, onShare, onRemind, onPatch, canDelete }) {
+function InvoiceDrawer({ inv, settings, onClose, onPay, onVoid, onDelete, onConvert, onShare, onRemind, onPatch, canDelete }) {
   const c = calc(inv), sq = inv.mode === 'sqft';
   const [amt, setAmt] = useState(''), [mode, setMode] = useState(''), [ref, setRef] = useState('');
   const [phone, setPhone] = useState(inv.phone || '');
@@ -139,7 +139,7 @@ function InvoiceDrawer({ inv, settings, onClose, onPay, onDelete, onConvert, onS
         <div>
           <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted">Payments</p>
           {inv.payments.length === 0 ? <p className="text-sm text-muted">No payments yet.</p> : (
-            <ul className="space-y-1.5 text-sm">{inv.payments.map((p, i) => <li key={i} className="flex justify-between rounded-xl bg-emerald-50/70 px-3 py-2"><span className="text-emerald-800">{p.date ? fmtDate(p.date) : `Payment ${i + 1}`}{p.mode ? <b className="ml-2 rounded-full bg-white px-2 py-0.5 text-xs">{p.mode}</b> : null}{p.ref ? <span className="ml-2 text-xs text-emerald-700/70">{p.ref}</span> : null}{p.createdBy ? <span className="ml-2 text-xs text-emerald-700/60">by {p.createdBy}</span> : null}</span><b className="text-emerald-800">{inr2(p.amount)}</b></li>)}</ul>
+            <ul className="space-y-1.5 text-sm">{inv.payments.map((p, i) => <li key={i} className="flex justify-between rounded-xl bg-emerald-50/70 px-3 py-2"><span className="text-emerald-800">{p.date ? fmtDate(p.date) : `Payment ${i + 1}`}{p.mode ? <b className="ml-2 rounded-full bg-white px-2 py-0.5 text-xs">{p.mode}</b> : null}{p.ref ? <span className="ml-2 text-xs text-emerald-700/70">{p.ref}</span> : null}{p.createdBy ? <span className="ml-2 text-xs text-emerald-700/60">by {p.createdBy}</span> : null}</span><span className="flex items-center gap-2"><b className="text-emerald-800">{inr2(p.amount)}</b>{canDelete && p.id && <ConfirmButton onConfirm={() => onVoid(inv.no, p.id)} label="Void" className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-rose-600 hover:bg-rose-50" />}</span></li>)}</ul>
           )}
           {c.balance > 0.5 && (
             <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); const v = Math.min(c.balance, num(amt)); if (v > 0) { onPay(inv.no, v, mode, ref.trim()); setAmt(''); setRef(''); } }}>
