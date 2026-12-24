@@ -206,19 +206,83 @@ function UsersCard({ me, notify }) {
   );
 }
 
-function ActivityCard() {
-  const [rows, setRows] = useState(null);
-  useEffect(() => { GET('/audit?limit=40').then(setRows).catch(() => setRows([])); }, []);
+/* ---------- Team activity (admin only) ---------- */
+const stamp = v => v ? new Date(v).toLocaleString('en-IN', { dateStyle:'medium', timeStyle:'short' }) : '—';
+
+function TeamPage({ range, setRange, fy }) {
+  const [team, setTeam] = useState(null), [err, setErr] = useState('');
+  useEffect(() => { // fetched when the page opens and when the range changes; there is no polling
+    let live = true; setErr('');
+    GET(`/admin/team-activity?from=${range.start}&to=${range.end}`).then(d => live && setTeam(d)).catch(e => live && setErr(e.message));
+    return () => { live = false; };
+  }, [range.start, range.end]);
+  const t = team && team.totals;
+  return (
+    <div className="space-y-6">
+      <RangePicker range={range} setRange={setRange} fyStart={fy} />
+      <section className="card">
+        <h2 className="h-title mb-1">Results by person</h2>
+        <p className="mb-4 text-sm text-muted">Invoices are counted by bill date, payments and expenses by their own date. Billed uses the same maths as the invoices (offer and GST included). Proformas are not billed until converted.</p>
+        {err && <p role="alert" className="mb-3 text-sm font-semibold text-rose-600">{err}</p>}
+        {!team && !err ? <p className="text-sm text-muted">Loading…</p> : team && (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead><tr className="border-b border-line"><th className="th">Person</th><th className="th text-right">Invoices</th><th className="th text-right">Billed</th><th className="th text-right">Collected</th><th className="th text-right">Expenses</th><th className="th text-right">Converted</th><th className="th text-right">Reminders</th><th className="th">Last active</th></tr></thead>
+              <tbody>{team.users.map(u => (
+                <tr key={u.username} className="border-b border-line/60">
+                  <td className="td"><span className="font-bold text-navy">{u.fullName || u.username}</span>{u.fullName && <span className="ml-2 text-xs text-muted">{u.username}</span>}
+                    {u.role === 'admin' && <span className="ml-2"><Tag tone="gold">admin</Tag></span>}{u.active === false && <span className="ml-2"><Tag tone="rose">Disabled</Tag></span>}{u.active === null && <span className="ml-2"><Tag tone="slate">Not a user</Tag></span>}</td>
+                  <td className="td text-right tabular-nums">{u.invoices}</td>
+                  <td className="td text-right font-semibold tabular-nums">{inr(u.billed)}</td>
+                  <td className="td text-right tabular-nums">{inr(u.collected)}<div className="text-xs text-muted">{u.payments} payment{u.payments === 1 ? '' : 's'}</div></td>
+                  <td className="td text-right tabular-nums">{inr(u.expenseTotal)}<div className="text-xs text-muted">{u.expenses} added</div></td>
+                  <td className="td text-right tabular-nums">{u.converted}</td>
+                  <td className="td text-right tabular-nums">{u.reminders}</td>
+                  <td className="td text-xs">{stamp(u.lastActivity)}<div className="text-muted">Signed in {stamp(u.lastLogin)}</div></td>
+                </tr>))}</tbody>
+              <tfoot><tr className="font-bold text-navy"><td className="td">Everyone</td><td className="td text-right tabular-nums">{t.invoices}</td><td className="td text-right tabular-nums">{inr(t.billed)}</td><td className="td text-right tabular-nums">{inr(t.collected)}<div className="text-xs font-normal text-muted">{t.payments} payments</div></td><td className="td text-right tabular-nums">{inr(t.expenseTotal)}<div className="text-xs font-normal text-muted">{t.expenses} added</div></td><td className="td text-right tabular-nums">{t.converted}</td><td className="td text-right tabular-nums">{t.reminders}</td><td className="td" /></tr></tfoot>
+            </table>
+          </div>
+        )}
+      </section>
+      <ActivityLog people={team ? team.users.map(u => u.username) : []} />
+    </div>
+  );
+}
+
+const LOG_PAGE = 50;
+function ActivityLog({ people }) {
+  const [f, setF] = useState({ user:'', action:'', from:'', to:'' }), [items, setItems] = useState([]), [total, setTotal] = useState(0), [actions, setActions] = useState([]), [busy, setBusy] = useState(true), [err, setErr] = useState('');
+  const query = (offset) => { const q = new URLSearchParams({ offset, limit:LOG_PAGE }); [['user', f.user], ['action', f.action], ['from', f.from], ['to', f.to]].forEach(([k, v]) => v && q.set(k, v)); return '/audit?' + q; };
+  useEffect(() => { // a changed filter starts again from the newest entries
+    let live = true; setBusy(true); setErr('');
+    GET(query(0)).then(d => { if (!live) return; setItems(d.items); setTotal(d.total); setActions(d.actions); setBusy(false); }).catch(e => { if (live) { setErr(e.message); setBusy(false); } });
+    return () => { live = false; };
+  }, [f.user, f.action, f.from, f.to]);
+  const more = async () => { setBusy(true); try { const d = await GET(query(items.length)); setItems(x => [...x, ...d.items]); setTotal(d.total); } catch (e) { setErr(e.message); } setBusy(false); };
+  const set = k => e => setF(x => ({ ...x, [k]:e.target.value }));
   return (
     <section className="card">
       <h2 className="h-title mb-1">Activity log</h2>
-      <p className="mb-3 text-sm text-muted">Who did what, most recent first. Kept on the server.</p>
-      <div className="max-h-72 overflow-y-auto rounded-2xl bg-sand/60 p-3 text-xs">
-        {!rows ? 'Loading…' : rows.length === 0 ? 'Nothing yet.' : rows.map((r, i) => (
+      <p className="mb-4 text-sm text-muted">Who did what, newest first. Kept on the server.</p>
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Field label="Person"><select className="input" value={f.user} onChange={set('user')}><option value="">Everyone</option>{[...new Set(people)].map(p => <option key={p}>{p}</option>)}</select></Field>
+        <Field label="Action"><select className="input" value={f.action} onChange={set('action')}><option value="">All actions</option>{actions.map(a => <option key={a}>{a}</option>)}</select></Field>
+        <Field label="From"><input type="date" className="input" value={f.from} max={f.to || undefined} onChange={set('from')} /></Field>
+        <Field label="To"><input type="date" className="input" value={f.to} min={f.from || undefined} onChange={set('to')} /></Field>
+        <div className="flex items-end"><button type="button" disabled={!f.user && !f.action && !f.from && !f.to} onClick={() => setF({ user:'', action:'', from:'', to:'' })} className="btn btn-ghost disabled:opacity-40">Clear filters</button></div>
+      </div>
+      {err && <p role="alert" className="mb-2 text-sm font-semibold text-rose-600">{err}</p>}
+      <div className="rounded-2xl bg-sand/60 p-3 text-xs">
+        {items.length === 0 ? (busy ? 'Loading…' : 'Nothing matches.') : items.map((r, i) => (
           <div key={i} className="flex flex-wrap gap-x-3 border-b border-line/60 py-1.5 last:border-0">
-            <span className="w-36 text-muted">{new Date(r.ts).toLocaleString('en-IN', { dateStyle:'medium', timeStyle:'short' })}</span>
-            <b className="w-20 text-navy">{r.user}</b><span className="w-32 font-semibold">{r.action}</span><span className="text-muted">{r.ref} {r.detail}</span>
+            <span className="w-36 text-muted">{stamp(r.ts)}</span>
+            <b className="w-28 truncate text-navy">{r.user}</b><span className="w-32 font-semibold">{r.action}</span><span className="min-w-0 flex-1 break-words text-muted">{r.ref} {r.detail}</span>
           </div>))}
+      </div>
+      <div className="mt-3 flex items-center gap-3 text-sm text-muted">
+        <span>Showing {items.length} of {total}</span>
+        {items.length < total && <button type="button" disabled={busy} onClick={more} className="btn btn-soft disabled:opacity-50">{busy ? 'Loading…' : 'Load more'}</button>}
       </div>
     </section>
   );
@@ -361,7 +425,7 @@ function TemplateCard({ settings, onSave }) {
   );
 }
 
-function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onImported, notify }) {
+function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onImported, notify, go }) {
   const { customColumns, hiddenColumns, columnOrder, paymentModes, terms, ...plain } = db.settings; // the columns card saves these itself
   const base = { ...plain, nextNo:db.nextNo, nextProNo:db.nextProNo };
   const [form, setForm] = useState(base), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
@@ -451,7 +515,10 @@ function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onI
           <ConfirmButton onConfirm={async () => { try { await onClear(); setMsg('All invoices, expenses and targets cleared.'); } catch (e) { setMsg(e.message); } }} label="Clear all data" icon="trash" className="btn btn-danger-ghost" />
         </div>
       </section>
-      <ActivityCard />
+      <section className="card flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="h-title mb-1">Activity log</h2><p className="text-sm text-muted">Who did what, per person and per day, with filters.</p></div>
+        <button type="button" onClick={() => go('team')} className="btn btn-soft"><Icon name="users" size={15} />Open Team activity</button>
+      </section>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import datetime as dt
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
@@ -10,7 +10,7 @@ from .. import core
 from ..core import (SETTING_KEYS, ColumnError, audit, clean_extra, clean_template, layout_of, counter_value, f, get_settings, invoice_totals, iso, next_number,
                     seed_defaults, ser_expense, ser_invoice, ser_target, ser_user, today, touch)
 from ..db import get_db
-from ..models import (AppSetting, Counter, Expense, Invoice, Payment, PriceItem, Reminder, Target, User)
+from ..models import (AppSetting, AuditLog, Counter, Expense, Invoice, Payment, PriceItem, Reminder, Target, User)
 from ..security import admin_user, current_user
 
 router = APIRouter(prefix="/api", tags=["data"])
@@ -454,7 +454,21 @@ def clear_all(db: Session = Depends(get_db), admin: User = Depends(admin_user)):
 
 
 @router.get("/audit")
-def audit_log(limit: int = 100, db: Session = Depends(get_db), _: User = Depends(admin_user)):
-    from ..models import AuditLog
-    rows = db.execute(select(AuditLog).order_by(AuditLog.id.desc()).limit(min(limit, 500))).scalars()
-    return [{"ts": r.ts.isoformat(), "user": r.username, "action": r.action, "ref": r.ref, "detail": r.detail} for r in rows]
+def audit_log(user: str = "", action: str = "", date_from: dt.date | None = Query(default=None, alias="from"), date_to: dt.date | None = Query(default=None, alias="to"),
+              offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1), db: Session = Depends(get_db), _: User = Depends(admin_user)):
+    """The activity log, newest first. Filters are optional; returns one page plus the total, and the action names for the filter list."""
+    limit = min(limit, 200)
+    cond = []
+    if user.strip():
+        cond.append(AuditLog.username == user.strip())
+    if action.strip():
+        cond.append(AuditLog.action == action.strip())
+    lo, hi = core.day_bounds(date_from, date_to)
+    if lo:
+        cond.append(AuditLog.ts >= lo)
+    if hi:
+        cond.append(AuditLog.ts < hi)
+    total = db.execute(select(func.count()).select_from(AuditLog).where(*cond)).scalar_one()
+    rows = db.execute(select(AuditLog).where(*cond).order_by(AuditLog.ts.desc(), AuditLog.id.desc()).offset(offset).limit(limit)).scalars()
+    return {"items": [{"ts": r.ts.isoformat(), "user": r.username, "action": r.action, "ref": r.ref, "detail": r.detail} for r in rows], "total": total,
+            "actions": sorted(db.execute(select(AuditLog.action).distinct()).scalars())}

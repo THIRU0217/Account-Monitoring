@@ -2,7 +2,7 @@
 import math
 import re
 import secrets
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
@@ -143,6 +143,14 @@ def layout_of(settings: dict) -> dict:
 
 def today() -> date:
     return datetime.now(ZoneInfo(cfg.timezone)).date()
+
+
+def day_bounds(start: date | None, end: date | None) -> tuple[datetime | None, datetime | None]:
+    """Timestamps for whole days in the business time zone: from the start of `start` up to (not including) the day after `end`."""
+    tz = ZoneInfo(cfg.timezone)
+    lo = datetime.combine(start, time.min, tz) if start else None
+    hi = datetime.combine(end + timedelta(days=1), time.min, tz) if end else None
+    return lo, hi
 
 
 def f(v) -> float:

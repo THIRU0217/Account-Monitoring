@@ -5,13 +5,13 @@ const NAV = [
   { group:'Overview', items:[['dashboard', 'Dashboard', 'dashboard'], ['targets', 'Targets', 'target']] },
   { group:'Sales', items:[['invoices', 'Invoices', 'file'], ['new', 'New invoice', 'plus'], ['collections', 'Collections', 'bell']] },
   { group:'Finance', items:[['revenue', 'Revenue', 'trend'], ['expenses', 'Expenses', 'wallet']] },
-  { group:'Setup', items:[['price', 'Price list', 'tag', true], ['settings', 'Settings', 'sliders', true]] }, // 4th item = admin only
+  { group:'Setup', items:[['price', 'Price list', 'tag', true], ['settings', 'Settings', 'sliders', true], ['team', 'Team activity', 'users', true]] }, // 4th item = admin only
 ];
 const TITLES = {
   dashboard:['Dashboard', 'Revenue, collections and targets at a glance'], targets:['Targets', 'Set by the admin · week, month, quarter, year or custom dates'],
   invoices:['Invoices', 'Search, filter and share every bill'], new:['New invoice', 'Sq.ft job work or item / rate billing'],
   collections:['Collections', 'Chase pending payments on WhatsApp'], revenue:['Revenue analysis', 'Month-wise performance'],
-  expenses:['Expenses', 'Record and review business costs'], price:['Price list', 'Rates used when you create invoices'], settings:['Settings', 'Business details, numbering, team, messages and backup'],
+  expenses:['Expenses', 'Record and review business costs'], price:['Price list', 'Rates used when you create invoices'], settings:['Settings', 'Business details, numbering, team, messages and backup'], team:['Team activity', 'What each person did and the results of their work'],
 };
 const POLL_MS = 20000;
 const numOf = no => parseInt(String(no).replace(/\D/g, ''), 10) || 0;
@@ -128,7 +128,7 @@ function App({ boot, onLogout }) {
     const t = setTimeout(() => { setNotice(true); try { localStorage.setItem(NOTIFY_KEY, today()); } catch (e) {} }, 900);
     return () => clearTimeout(t);
   }, []);
-  useEffect(() => { if (!admin && (page === 'price' || page === 'settings')) setPage('dashboard'); }, [admin, page]);
+  useEffect(() => { if (!admin && (page === 'price' || page === 'settings' || page === 'team')) setPage('dashboard'); }, [admin, page]);
 
   const fail = e => setToast(e.message || 'Something went wrong.');
   const putInvoice = inv => setDb(d => ({ ...d, invoices:d.invoices.map(i => i.no === inv.no ? normInvoice(inv) : i) }));
@@ -201,7 +201,8 @@ function App({ boot, onLogout }) {
   else if (page === 'revenue') content = <RevenuePage db={db} year={year} />;
   else if (page === 'expenses') content = <ExpensesPage db={db} year={year} onAdd={addExpense} onDelete={deleteExpense} canDelete={admin} />;
   else if (page === 'price') content = <PricePage db={db} onSave={savePrices} />;
-  else content = <SettingsPage db={db} user={user} onSave={saveSettings} onSaveColumns={saveColumns} onClear={clearAll} onRestore={restore} onImported={refetch} notify={setToast} />;
+  else if (page === 'team') content = admin ? <TeamPage range={range} setRange={setRange} fy={s.fyStart || 1} /> : null;
+  else content = <SettingsPage go={go} db={db} user={user} onSave={saveSettings} onSaveColumns={saveColumns} onClear={clearAll} onRestore={restore} onImported={refetch} notify={setToast} />;
 
   const pendingCount = pendingList(db).length;
   const initials = (user.fullName || user.username).split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();

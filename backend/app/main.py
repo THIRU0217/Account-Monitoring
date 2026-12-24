@@ -12,7 +12,7 @@ from .config import JWT_SECRET_IS_EPHEMERAL, settings
 from .core import seed_defaults
 from .db import Base, SessionLocal, engine
 from .models import User
-from .routers import auth, data, excel
+from .routers import auth, data, excel, team
 from .security import hash_password
 
 log = logging.getLogger("mas")
@@ -78,6 +78,7 @@ if settings.cors_origins:
 app.include_router(auth.router)
 app.include_router(data.router)
 app.include_router(excel.router)
+app.include_router(team.router)
 
 
 @app.get("/api/health")
