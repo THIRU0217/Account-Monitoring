@@ -42,21 +42,21 @@ function LoginScreen({ onDone }) {
   );
 }
 
-function PasswordModal({ forced, onClose, onDone }) {
+function PasswordModal({ forced, onClose, onDone, onSignOut }) {
   const [cur, setCur] = useState(''), [nw, setNw] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const go = async e => {
     e.preventDefault(); setBusy(true); setErr('');
-    try { await POST('/auth/change-password', { current:cur, new:nw }); onDone(); } catch (x) { setErr(x.message); setBusy(false); }
+    try { const r = await POST('/auth/change-password', { current:cur, new:nw }); setToken(r.token); onDone(); } catch (x) { setErr(x.message); setBusy(false); }
   };
   return (
-    <Modal open onClose={onClose} title="Change password">
+    <Modal open onClose={forced ? undefined : onClose} title="Change password">
       <div className="flex items-center gap-3 pr-10"><span className="grid h-11 w-11 place-items-center rounded-2xl bg-navy text-gold-light"><Icon name="lock" size={20} /></span>
         <div><h2 className="text-xl font-extrabold tracking-tight text-navy">{forced ? 'Set a new password' : 'Change password'}</h2><p className="text-sm text-muted">{forced ? 'You are using a temporary password. Choose your own to continue.' : 'Use at least 8 characters.'}</p></div></div>
       <form onSubmit={go} className="mt-5 space-y-3">
         <Field label="Current password"><input autoFocus type="password" autoComplete="current-password" className="input" value={cur} onChange={e => setCur(e.target.value)} required /></Field>
         <Field label="New password (8+ characters)"><input type="password" autoComplete="new-password" minLength={8} className="input" value={nw} onChange={e => setNw(e.target.value)} required /></Field>
         {err && <p role="alert" className="text-sm font-semibold text-rose-600">{err}</p>}
-        <div className="flex gap-2"><button disabled={busy} className="btn btn-primary flex-1">Save password</button><button type="button" onClick={onClose} className="btn btn-soft">{forced ? 'Skip for now' : 'Cancel'}</button></div>
+        <div className="flex gap-2"><button disabled={busy} className="btn btn-primary flex-1">Save password</button><button type="button" onClick={forced ? onSignOut : onClose} className="btn btn-soft">{forced ? 'Sign out' : 'Cancel'}</button></div>
       </form>
     </Modal>
   );
@@ -94,7 +94,7 @@ function App({ boot, onLogout }) {
   const [user, setUser] = useState(boot.user);
   const admin = user.role === 'admin';
   const [page, setPage] = useState('dashboard');
-  const [navOpen, setNavOpen] = useState(false), [menu, setMenu] = useState(false), [pwModal, setPwModal] = useState(false), [pwSkip, setPwSkip] = useState(false);
+  const [navOpen, setNavOpen] = useState(false), [menu, setMenu] = useState(false), [pwModal, setPwModal] = useState(false);
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [range, setRange] = useState(() => rangeFor('month', today(), fromServer(boot).settings.fyStart || 1));
   const [selNo, setSelNo] = useState(null);
@@ -102,18 +102,18 @@ function App({ boot, onLogout }) {
   const [share, setShare] = useState(null);
   const [notice, setNotice] = useState(false);
   const [toast, setToast] = useState('');
-  const [online, setOnline] = useState(true);
+  const [online, setOnline] = useState(true), [syncErr, setSyncErr] = useState(false);
   const ver = useRef(boot.version), saving = useRef(false);
   const s = db.settings;
 
   /* ---- sync with the server ---- */
   const refetch = useCallback(async () => { const b = await GET('/bootstrap'); ver.current = b.version; setDb(fromServer(b)); setUser(b.user); }, []);
   const afterWrite = async () => { // our own write bumps the version by exactly 1; anything else means someone else changed data too
-    try { const { version } = await GET('/version'); if (version === ver.current + 1) ver.current = version; else if (version !== ver.current) await refetch(); } catch (e) {}
+    try { const { version } = await GET('/version'); if (version === ver.current + 1) ver.current = version; else if (version !== ver.current) await refetch(); setSyncErr(false); } catch (e) { if (e.offline) setOnline(false); else setSyncErr(true); }
   };
   const poll = useCallback(async () => {
-    try { const { version } = await GET('/version'); setOnline(true); if (version !== ver.current) await refetch(); }
-    catch (e) { if (e.offline) setOnline(false); }
+    try { const { version } = await GET('/version'); setOnline(true); if (version !== ver.current) await refetch(); setSyncErr(false); }
+    catch (e) { if (e.offline) setOnline(false); else setSyncErr(true); }
   }, [refetch]);
   useEffect(() => {
     const t = setInterval(poll, POLL_MS), onVis = () => { if (document.visibilityState === 'visible') poll(); };
@@ -239,6 +239,7 @@ function App({ boot, onLogout }) {
       </aside>
 
       <div className="min-w-0">
+        {online && syncErr && <div role="status" className="bg-amber-500 px-5 py-2 text-center text-sm font-semibold text-white">Could not refresh the latest data. Retrying…</div>}
         {!online && <div role="alert" className="bg-rose-600 px-5 py-2 text-center text-sm font-semibold text-white">Cannot reach the server. Check your connection. Nothing will be saved until it is back.</div>}
         <header className="sticky top-0 z-30 border-b border-navy/5 bg-white/75 backdrop-blur-xl">
           <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-3 px-5 py-4 md:px-8">
@@ -272,7 +273,7 @@ function App({ boot, onLogout }) {
         <main key={page} className="anim-fade mx-auto max-w-[1480px] p-5 md:p-8" onClick={() => menu && setMenu(false)}>{content}</main>
       </div>
 
-      {((user.mustChange && !pwSkip) || pwModal) && <PasswordModal forced={user.mustChange} onClose={() => { setPwModal(false); setPwSkip(true); }} onDone={() => { setUser(u => ({ ...u, mustChange:false })); setPwModal(false); setToast('Password changed'); }} />}
+      {pwModal && <PasswordModal onClose={() => setPwModal(false)} onDone={() => { setPwModal(false); setToast('Password changed'); }} />}
       {share && shareInv && <ShareModal key={share.no + share.kind} inv={shareInv} kind={share.kind} saved={share.saved} settings={s} onClose={() => setShare(null)} onPatch={patchInvoice} onLog={logSend} onView={() => { setSelNo(share.no); setShare(null); }} />}
       {notice && <NoticeCard n={dailyNotice(db)} onClose={() => setNotice(false)} go={go} />}
       {toast && <div role="status" className="anim-slide-up fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-full bg-navy px-5 py-3 text-sm font-semibold text-white shadow-pop">{toast}</div>}
@@ -285,11 +286,14 @@ function Root() {
   const load = useCallback(async () => {
     setPhase('loading');
     try { setBoot(await GET('/bootstrap')); setPhase('ready'); }
-    catch (e) { if (e.status === 401) setPhase('login'); else { setErr(e.message); setPhase('error'); } }
+    catch (e) { if (e.status === 401) setPhase('login'); else if (e.detail === 'password_change_required') setPhase('pw'); else { setErr(e.message); setPhase('error'); } }
   }, []);
   useEffect(() => { if (getToken()) load(); }, []);
   useEffect(() => { const f = () => { setBoot(null); setPhase('login'); }; window.addEventListener('mas-logout', f); return () => window.removeEventListener('mas-logout', f); }, []);
+  useEffect(() => { const f = () => { setBoot(null); setPhase('pw'); }; window.addEventListener('mas-pwreq', f); return () => window.removeEventListener('mas-pwreq', f); }, []);
+  const signOut = () => { setToken(''); setBoot(null); setPhase('login'); };
   if (phase === 'login') return <LoginScreen onDone={load} />;
+  if (phase === 'pw') return <div className="side-bg min-h-screen"><PasswordModal forced onDone={load} onSignOut={signOut} /></div>;
   if (phase === 'ready' && boot) return <App key={boot.user.id} boot={boot} onLogout={() => { setBoot(null); setPhase('login'); }} />;
   return (
     <div className="side-bg grid min-h-screen place-items-center p-6 text-center text-white">

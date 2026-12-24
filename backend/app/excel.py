@@ -45,6 +45,7 @@ INVOICE_COLS = [
     ("Offer %", "offer", "num", 10, False, "Offer percentage on the whole invoice, for example 10 (fill on its first row)."),
     ("Proforma No", "proformaNo", "text", 14, False, "Only if this invoice came from a proforma."),
     ("Proforma Date", "proformaDate", "date", 14, False, ""),
+    ("Created By", "by", "text", 14, False, "Who entered it. Blank: the person importing the file."),
 ]
 PAYMENT_COLS = [
     ("Invoice No", "no", "text", 14, True, "Must be on the Invoices sheet or already in the app."),
@@ -52,12 +53,14 @@ PAYMENT_COLS = [
     ("Amount", "amount", "num", 14, True, "Amount received in rupees."),
     ("Mode", "mode", "text", 16, False, "Cash, GPay, PhonePe, UPI, Net banking, Cheque ..."),
     ("Reference", "ref", "text", 20, False, "Transaction or cheque number."),
+    ("Created By", "by", "text", 14, False, "Who entered it. Blank: the person importing the file."),
 ]
 EXPENSE_COLS = [
     ("Date", "date", "date", 13, True, "DD-MM-YYYY."),
     ("Category", "cat", "text", 32, True, "Pick from the list, or type your own."),
     ("Note", "desc", "text", 40, False, ""),
     ("Amount", "amount", "num", 14, True, "Rupees."),
+    ("Created By", "by", "text", 14, False, "Who entered it. Blank: the person importing the file."),
 ]
 PRICE_COLS = [
     ("Type", "kind", "text", 8, True, "item (per sq.ft) or job (fixed rate)."),
@@ -183,10 +186,10 @@ def export_workbook(db: Session) -> bytes:
                 "desc": line.get("desc", ""), "pdesc": line.get("pdesc", ""), "size": line.get("size", ""),
                 "h": f(line.get("h")) or None, "w": f(line.get("w")) or None, "qty": f(line.get("qty")), "rate": f(line.get("rate")),
                 "area": f(line.get("area")) or None, "gst": f(i.gst), "offer": _offer(i, 8) if n == 0 else None,
-                "proformaNo": i.proforma_no, "proformaDate": i.proforma_date,
+                "proformaNo": i.proforma_no, "proformaDate": i.proforma_date, "by": i.created_by,
                 **{"x:" + c["key"]: (line.get("extra") or {}).get(c["key"]) for c in custom},
             })
-        pay_rows += [{"no": i.no, "date": p.date, "amount": f(p.amount), "mode": p.mode, "ref": p.ref} for p in i.payments]
+        pay_rows += [{"no": i.no, "date": p.date, "amount": f(p.amount), "mode": p.mode, "ref": p.ref, "by": p.created_by} for p in i.payments]
         t = invoice_totals(i)
         summary.append({"no": i.no, "date": i.date, "customer": i.customer, "docType": i.doc_type,
                         "sqft": round(sum(f(l.get("h")) * f(l.get("w")) * f(l.get("qty")) if i.mode == "sqft" else f(l.get("area")) for l in i.lines), 2),
@@ -197,7 +200,7 @@ def export_workbook(db: Session) -> bytes:
     prices = db.execute(select(PriceItem).order_by(PriceItem.kind, PriceItem.position, PriceItem.id)).scalars()
     return build_workbook({
         "Invoices": inv_rows, "Payments": pay_rows,
-        "Expenses": [{"date": e.date, "cat": e.cat, "desc": e.desc, "amount": f(e.amount)} for e in expenses],
+        "Expenses": [{"date": e.date, "cat": e.cat, "desc": e.desc, "amount": f(e.amount), "by": e.created_by} for e in expenses],
         "Price List": [{"kind": p.kind, "name": p.name, "rate": f(p.rate)} for p in prices],
     }, summary, custom)
 
@@ -375,7 +378,7 @@ def _invoice(rows: list[tuple[int, dict]], settings: dict, user: User) -> Invoic
     return Invoice(no=first["no"], doc_type=_choice(first, "docType", "invoice"), bill_type=bill, date=first["date"],
                    customer=first["customer"], address=first["address"], phone=first["phone"], gstin=first["gstin"].upper(),
                    mode=mode, gst=gst, discount=discount, lines=lines, layout=layout_of(settings),
-                   proforma_no=first["proformaNo"] or None, proforma_date=first["proformaDate"], created_by=user.username)
+                   proforma_no=first["proformaNo"] or None, proforma_date=first["proformaDate"], created_by=(first["by"] or user.username)[:60])
 
 
 def _bump_counter(db: Session, name: str, prefix: str, numbers: list[str]):
@@ -444,7 +447,7 @@ def import_workbook(db: Session, content: bytes, user: User, dry_run: bool) -> d
             errors.append(f"Payments row {r}: invoice '{no}' would be paid more than its total {t['total']:.2f}.")
             continue
         extra_paid[no] += key[1]
-        pay_add.append((inv, Payment(date=key[0], amount=key[1], created_by=user.username, mode=row["mode"][:30], ref=row["ref"][:60])))
+        pay_add.append((inv, Payment(date=key[0], amount=key[1], created_by=(row["by"] or user.username)[:60], mode=row["mode"][:30], ref=row["ref"][:60])))
 
     have = Tally((e.date, e.cat, e.desc or "", round(f(e.amount), 2)) for e in db.execute(select(Expense)).scalars())
     expenses = []
@@ -463,7 +466,7 @@ def import_workbook(db: Session, content: bytes, user: User, dry_run: bool) -> d
             have[key] -= 1
             skipped["expenses"] += 1
             continue
-        expenses.append(Expense(date=key[0], cat=cat, desc=key[2], amount=key[3], created_by=user.username))
+        expenses.append(Expense(date=key[0], cat=cat, desc=key[2], amount=key[3], created_by=(row["by"] or user.username)[:60]))
 
     prices = {(p.kind, p.name.lower()): p for p in db.execute(select(PriceItem)).scalars()}
     price_changes: dict[tuple, tuple[str, float]] = {}

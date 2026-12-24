@@ -42,14 +42,14 @@ class UserPatch(BaseModel):
 
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
-    key = f"{body.username.lower()}|{request.client.host if request.client else ''}"
-    if login_blocked(key):
+    name, ip = body.username.strip(), (request.client.host if request.client else "")
+    if login_blocked(name, ip):
         raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
-    u = db.execute(select(User).where(func.lower(User.username) == body.username.strip().lower())).scalar_one_or_none()
+    u = db.execute(select(User).where(func.lower(User.username) == name.lower())).scalar_one_or_none()
     if not u or not u.active or not verify_password(body.password, u.password_hash):
-        login_failed(key)
+        login_failed(name, ip)
         raise HTTPException(401, "Wrong username or password.")
-    login_ok(key)
+    login_ok(name, ip)
     return {"token": make_token(u), "user": ser_user(u)}
 
 
@@ -63,9 +63,10 @@ def change_password(body: PasswordIn, db: Session = Depends(get_db), user: User 
     if not verify_password(body.current, user.password_hash):
         raise HTTPException(400, "Current password is wrong.")
     user.password_hash, user.must_change = hash_password(body.new), False
+    user.token_version = (user.token_version or 0) + 1  # signs out every other device; this one gets the new token below
     audit(db, user, "password.change")
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "token": make_token(user)}
 
 
 @router.get("/users")
@@ -99,9 +100,13 @@ def patch_user(uid: int, body: UserPatch, db: Session = Depends(get_db), admin: 
     if body.role:
         u.role = body.role
     if body.active is not None:
+        if u.active and not body.active:
+            u.token_version = (u.token_version or 0) + 1  # a user enabled again later does not get old tokens back
         u.active = body.active
     if body.password:
         u.password_hash, u.must_change = hash_password(body.password), True
+        u.token_version = (u.token_version or 0) + 1
     audit(db, admin, "user.update", u.username)
+    touch(db)  # open screens refetch, so a changed role or status shows up
     db.commit()
     return ser_user(u)

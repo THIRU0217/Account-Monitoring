@@ -4,9 +4,10 @@ os.environ["JWT_SECRET"] = "test-secret-test-secret-test-secret"
 os.environ["ADMIN_PASSWORD"] = "AdminPass#1"
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import text, update
 
-from app.db import Base, engine
+from app.db import Base, SessionLocal, engine
+from app.models import User
 from app.main import app, init_db
 
 
@@ -25,7 +26,11 @@ def login(client, user="admin", pw="AdminPass#1"):
 
 @pytest.fixture(scope="session")
 def admin(client):
-    return login(client)
+    h = login(client)
+    with SessionLocal() as db:  # the seeded admin starts with a temporary password; tests need a normal account
+        db.execute(update(User).where(User.username == "admin").values(must_change=False))
+        db.commit()
+    return h
 
 
 @pytest.fixture(scope="session")

@@ -348,7 +348,7 @@ def backup(db: Session = Depends(get_db), admin: User = Depends(admin_user)):
     data = bootstrap(db, admin)
     data.pop("user"), data.pop("version")
     for i in data["invoices"]:
-        i["payments"] = [{"date": p["date"], "amount": p["amount"], "mode": p["mode"], "ref": p["ref"]} for p in i["payments"]]
+        i["payments"] = [{"date": p["date"], "amount": p["amount"], "mode": p["mode"], "ref": p["ref"], "createdBy": p["createdBy"]} for p in i["payments"]]
     audit(db, admin, "backup.download")
     db.commit()
     return Response(content=__import__("json").dumps(data, ensure_ascii=False), media_type="application/json",
@@ -370,6 +370,11 @@ def _d(v):
     return dt.date.fromisoformat(str(v)[:10])
 
 
+def _by(v, admin: User) -> str:
+    """The person stored in a backup; old backups have none, so the admin restoring it is used."""
+    return str(v or "").strip()[:60] or admin.username
+
+
 @router.post("/backup/restore")
 def restore(body: RestoreIn, db: Session = Depends(get_db), admin: User = Depends(admin_user)):
     """Replaces all invoices, expenses and targets. Also accepts the backup file from the old single-file app."""
@@ -386,16 +391,16 @@ def restore(body: RestoreIn, db: Session = Depends(get_db), admin: User = Depend
                           date=_d(r["date"]), customer=str(r.get("customer", "")).strip() or "Customer", address=str(r.get("address", "")),
                           phone=str(r.get("phone", "")), gstin=str(r.get("gstin", "")), mode="item" if r.get("mode") == "item" else "sqft",
                           gst=f(r.get("gst")), discount=f(r.get("discount")), lines=r.get("lines") or [],
-                          proforma_no=r.get("proformaNo"), proforma_date=_d(r["proformaDate"]) if r.get("proformaDate") else None, created_by=admin.username,
+                          proforma_no=r.get("proformaNo"), proforma_date=_d(r["proformaDate"]) if r.get("proformaDate") else None, created_by=_by(r.get("createdBy"), admin),
                           layout=r.get("layout") if isinstance(r.get("layout"), dict) else None)
             for p in r.get("payments") or []:
-                inv.payments.append(Payment(date=_d(p["date"]), amount=f(p["amount"]), created_by=admin.username, mode=str(p.get("mode") or "")[:30], ref=str(p.get("ref") or "")[:60]))
+                inv.payments.append(Payment(date=_d(p["date"]), amount=f(p["amount"]), created_by=_by(p.get("createdBy"), admin), mode=str(p.get("mode") or "")[:30], ref=str(p.get("ref") or "")[:60]))
             for m in r.get("reminders") or []:
-                inv.reminders.append(Reminder(date=_d(m["date"]), sent_by=admin.username))
+                inv.reminders.append(Reminder(date=_d(m["date"]), sent_by=_by(m.get("sentBy"), admin)))
             db.add(inv)
             n_inv += 1
         for e in body.expenses:
-            db.add(Expense(date=_d(e["date"]), cat=str(e.get("cat", "Other"))[:80], desc=str(e.get("desc", ""))[:300], amount=f(e.get("amount")), created_by=admin.username))
+            db.add(Expense(date=_d(e["date"]), cat=str(e.get("cat", "Other"))[:80], desc=str(e.get("desc", ""))[:300], amount=f(e.get("amount")), created_by=_by(e.get("createdBy"), admin)))
         seen_t = set()
         for t in body.targets:
             k = (str(t["start"])[:10], str(t["end"])[:10])

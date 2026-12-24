@@ -22,13 +22,23 @@ STATIC = Path(__file__).parent / "static"
 def add_missing_columns():
     """create_all makes new tables but never changes existing ones, so columns added in later versions are added here."""
     pg = engine.dialect.name == "postgresql"
-    wanted = {"invoices": [("layout", "jsonb" if pg else "json")], "payments": [("mode", "varchar(30) not null default ''"), ("ref", "varchar(60) not null default ''")]}
+    stamp = "timestamptz" if pg else "datetime"
+    wanted = {"invoices": [("layout", "jsonb" if pg else "json")],
+              "payments": [("mode", "varchar(30) not null default ''"), ("ref", "varchar(60) not null default ''")],
+              "users": [("token_version", "integer not null default 0"), ("last_login", stamp)]}
     for table, cols in wanted.items():
-        have = {c["name"] for c in inspect(engine).get_columns(table)}
+        have = {c["name"] for c in inspect(engine).get_columns(table)}  # SQLite has no ADD COLUMN IF NOT EXISTS, so look first
         for name, kind in cols:
             if name not in have:
                 with engine.begin() as c:
                     c.execute(text(f"alter table {table} add column {name} {kind}"))
+    # the same indexes the models declare, for databases created before they existed
+    indexes = [("ix_audit_user_ts", "audit_log", "username, ts"), ("ix_audit_action_ts", "audit_log", "action, ts"),
+               ("ix_invoices_created_by", "invoices", "created_by"), ("ix_payments_created_by", "payments", "created_by"),
+               ("ix_payments_date", "payments", "date"), ("ix_expenses_created_by", "expenses", "created_by"), ("ix_expenses_date", "expenses", "date")]
+    with engine.begin() as c:
+        for name, table, cols in indexes:
+            c.execute(text(f"create index if not exists {name} on {table} ({cols})"))
 
 
 def init_db():

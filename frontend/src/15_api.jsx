@@ -29,7 +29,8 @@ async function api(method, path, body) {
   const text = await res.text();
   try { data = text ? JSON.parse(text) : null; } catch (e) {}
   if (res.status === 401 && path !== '/auth/login') { setToken(''); window.dispatchEvent(new Event('mas-logout')); }
-  if (!res.ok) { const err = new Error(errText(data, res.status)); err.status = res.status; throw err; }
+  if (res.status === 403 && data && data.detail === 'password_change_required') window.dispatchEvent(new Event('mas-pwreq')); // a temporary password must be replaced first
+  if (!res.ok) { const err = new Error(errText(data, res.status)); err.status = res.status; err.detail = data && data.detail; throw err; }
   return data;
 }
 const GET = p => api('GET', p), POST = (p, b) => api('POST', p, b === undefined ? {} : b), PUT = (p, b) => api('PUT', p, b), PATCH = (p, b) => api('PATCH', p, b), DEL = p => api('DELETE', p);

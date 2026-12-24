@@ -10,7 +10,7 @@ def test_auth(client, admin):
     assert client.get("/api/bootstrap").status_code == 401
     assert client.post("/api/auth/login", json={"username": "admin", "password": "nope"}).status_code == 401
     r = client.get("/api/auth/me", headers=admin)
-    assert r.json()["role"] == "admin" and r.json()["mustChange"] is True
+    assert r.json()["role"] == "admin"
 
 
 def test_bootstrap_defaults(client, admin):
@@ -109,9 +109,15 @@ def test_users_and_password(client, admin):
     u = client.get("/api/users", headers=admin).json()
     me = [x for x in u if x["username"] == "admin"][0]
     assert client.patch(f"/api/users/{me['id']}", json={"active": False}, headers=admin).status_code == 400
-    r = client.post("/api/auth/change-password", json={"current": "AdminPass#1", "new": "NewPass#12345"}, headers=admin)
+    # a separate account is used for the password change, because it ends that account's old tokens
+    assert client.post("/api/users", json={"username": "pwuser", "password": "OldPass#12345"}, headers=admin).status_code == 201
+    h = login(client, "pwuser", "OldPass#12345")
+    r = client.post("/api/auth/change-password", json={"current": "OldPass#12345", "new": "NewPass#12345"}, headers=h)
     assert r.status_code == 200
-    login(client, "admin", "NewPass#12345")
+    login(client, "pwuser", "NewPass#12345")
+    from app import security
+    security._fails.clear()
     for _ in range(9):
         client.post("/api/auth/login", json={"username": "ghost", "password": "x"})
     assert client.post("/api/auth/login", json={"username": "ghost", "password": "x"}).status_code == 429
+    security._fails.clear()

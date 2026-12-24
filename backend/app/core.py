@@ -178,8 +178,8 @@ def ser_invoice(i: Invoice) -> dict:
         "no": i.no, "docType": i.doc_type, "billType": i.bill_type, "date": iso(i.date), "customer": i.customer,
         "address": i.address or "", "phone": i.phone or "", "gstin": i.gstin or "", "mode": i.mode,
         "gst": f(i.gst), "discount": f(i.discount), "lines": i.lines or [],
-        "payments": [{"id": p.id, "date": iso(p.date), "amount": f(p.amount), "mode": p.mode or "", "ref": p.ref or ""} for p in i.payments],
-        "reminders": [{"date": iso(r.date)} for r in i.reminders],
+        "payments": [{"id": p.id, "date": iso(p.date), "amount": f(p.amount), "mode": p.mode or "", "ref": p.ref or "", "createdBy": p.created_by or ""} for p in i.payments],
+        "reminders": [{"date": iso(r.date), "sentBy": r.sent_by or ""} for r in i.reminders],
         "createdBy": i.created_by, "layout": i.layout or None,
     }
     if i.proforma_no:
@@ -188,7 +188,7 @@ def ser_invoice(i: Invoice) -> dict:
 
 
 def ser_expense(e) -> dict:
-    return {"id": e.id, "date": iso(e.date), "cat": e.cat, "desc": e.desc or "", "amount": f(e.amount)}
+    return {"id": e.id, "date": iso(e.date), "cat": e.cat, "desc": e.desc or "", "amount": f(e.amount), "createdBy": e.created_by or ""}
 
 
 def ser_target(t) -> dict:

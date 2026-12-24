@@ -227,7 +227,7 @@ function PasswordCard({ notify }) {
   const [cur, setCur] = useState(''), [nw, setNw] = useState(''), [err, setErr] = useState('');
   const go = async e => {
     e.preventDefault(); setErr('');
-    try { await POST('/auth/change-password', { current:cur, new:nw }); setCur(''); setNw(''); notify('Password changed'); } catch (x) { setErr(x.message); }
+    try { const r = await POST('/auth/change-password', { current:cur, new:nw }); setToken(r.token); setCur(''); setNw(''); notify('Password changed'); } catch (x) { setErr(x.message); }
   };
   return (
     <section className="card">

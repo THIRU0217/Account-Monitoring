@@ -88,7 +88,7 @@ function Modal({ open, onClose, title, children, wide = false }) {
     <div className="fixed inset-0 z-[70] grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-navy/55 backdrop-blur-sm" onClick={onClose} />
       <div className={`anim-pop relative max-h-[92vh] w-full overflow-auto rounded-[28px] bg-white p-6 shadow-pop ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
-        <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full bg-sand text-muted hover:text-ink"><Icon name="x" size={16} /></button>
+        {onClose && <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full bg-sand text-muted hover:text-ink"><Icon name="x" size={16} /></button>}
         {children}
       </div>
     </div>

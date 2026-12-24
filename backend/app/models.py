@@ -24,6 +24,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(10), default="staff")  # 'admin' | 'staff'
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     must_change: Mapped[bool] = mapped_column(Boolean, default=False)
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # raised to end every older login token
+    last_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -60,7 +62,7 @@ class Invoice(Base):
     proforma_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
     # the extra columns and hidden columns this bill was made with, so a later change to the columns never alters it
     layout: Mapped[dict | None] = mapped_column(Json, nullable=True)
-    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
@@ -73,9 +75,9 @@ class Payment(Base):
     __tablename__ = "payments"
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), index=True)
-    date: Mapped[dt.date] = mapped_column(Date)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
     amount: Mapped[float] = mapped_column(Money)
-    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="", index=True)
     mode: Mapped[str] = mapped_column(String(30), default="")  # Cash, GPay, PhonePe, UPI, Net banking ...
     ref: Mapped[str] = mapped_column(String(60), default="")  # transaction or cheque number
     invoice: Mapped[Invoice] = relationship(back_populates="payments")
@@ -97,7 +99,7 @@ class Expense(Base):
     cat: Mapped[str] = mapped_column(String(80))
     desc: Mapped[str] = mapped_column(String(300), default="")
     amount: Mapped[float] = mapped_column(Money)
-    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="", index=True)
 
 
 class PriceItem(Base):
@@ -129,3 +131,4 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(40))
     ref: Mapped[str] = mapped_column(String(80), default="")
     detail: Mapped[str] = mapped_column(Text, default="")
+    __table_args__ = (Index("ix_audit_user_ts", "username", "ts"), Index("ix_audit_action_ts", "action", "ts"))
