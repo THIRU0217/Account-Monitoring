@@ -118,6 +118,46 @@ def clean_template(patch: dict, now: dict) -> dict:
     return out
 
 
+# ---------- dashboard layout (one per person) ----------
+# The charts a person can add, and the chart styles each one can be drawn in. The first style is the default.
+DASH_CHARTS = {
+    "rev_vs_exp": ["bar", "line"],            # revenue and expenses by month
+    "billed_vs_collected": ["bar", "line"],   # sales billed and money received by month
+    "rev_vs_target": ["bar", "line"],         # revenue and the sales target by month
+    "exp_by_cat": ["doughnut", "pie", "bar"], # where the expenses went, for the dashboard dates
+    "top_customers": ["bar", "pie", "doughnut"],  # biggest customers by revenue, for the dashboard dates
+}
+DASH_SECTIONS = ("metrics", "quick", "target", "revexp", "targetchart", "mix", "pending", "recent")  # the sections that can be hidden
+MAX_DASH_CHARTS = 12
+
+
+def clean_dashboard(data) -> dict:
+    """Checks a dashboard layout from the browser and returns it in its stored form. Raises ValueError with a readable message."""
+    if not isinstance(data, dict):
+        raise ValueError("The dashboard layout could not be read.")
+    hide = data.get("hide", [])
+    if not isinstance(hide, list) or any(h not in DASH_SECTIONS for h in hide):
+        raise ValueError("Unknown dashboard section.")
+    charts = data.get("charts", [])
+    if not isinstance(charts, list):
+        raise ValueError("The charts could not be read.")
+    if len(charts) > MAX_DASH_CHARTS:
+        raise ValueError(f"Add up to {MAX_DASH_CHARTS} charts.")
+    out, seen = [], set()
+    for c in charts:
+        if not isinstance(c, dict) or c.get("kind") not in DASH_CHARTS:
+            raise ValueError("Unknown chart.")
+        style = c.get("type") or DASH_CHARTS[c["kind"]][0]
+        if style not in DASH_CHARTS[c["kind"]]:
+            raise ValueError(f"That chart cannot be drawn as a {style} chart.")
+        cid = str(c.get("id") or secrets.token_hex(4))[:20]
+        if cid in seen:
+            raise ValueError("Two charts have the same id.")
+        seen.add(cid)
+        out.append({"id": cid, "kind": c["kind"], "type": style, "title": " ".join(str(c.get("title") or "").split())[:60]})
+    return {"hide": list(dict.fromkeys(hide)), "charts": out}
+
+
 def clean_extra(extra, columns: list[dict]) -> dict:
     """Keeps the values of the configured extra columns only. A number column must hold a number."""
     extra = extra if isinstance(extra, dict) else {}
@@ -205,7 +245,8 @@ def ser_target(t) -> dict:
 
 def ser_user(u: User) -> dict:
     return {"id": u.id, "username": u.username, "fullName": u.full_name, "role": u.role, "active": u.active, "mustChange": u.must_change,
-            "lastLogin": u.last_login.isoformat() if u.last_login else None}
+            "lastLogin": u.last_login.isoformat() if u.last_login else None,
+            "dashboard": u.dashboard or {"hide": [], "charts": []}}
 
 
 # ---------- settings / counters / audit ----------

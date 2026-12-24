@@ -80,8 +80,129 @@ function TargetCard({ db, range, stats, eff, sug, go }) {
   );
 }
 
-function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice }) {
+/* ---------- customisable dashboard: the sections a person can hide and the charts they can add ---------- */
+const DASH_SECTIONS = [
+  ['metrics', 'Key figures', 'Revenue, collected, outstanding and net profit'], ['quick', 'Quick totals', 'Invoice count, sq.ft billed, average invoice, open proformas'],
+  ['target', 'Target progress', 'The ring for the chosen dates'], ['revexp', 'Revenue vs expenses chart', 'Month by month'],
+  ['targetchart', 'Revenue vs target chart', 'Month by month'], ['mix', 'Revenue by billing type', 'Sq.ft job work and item billing'],
+  ['pending', 'Pending payments', 'Bills still to be paid'], ['recent', 'Recent invoices', 'The latest bills'],
+];
+const STYLE_NAMES = { bar:'Bar', line:'Line', pie:'Pie', doughnut:'Donut' };
+const DASH_CHARTS = {
+  rev_vs_exp:{ name:'Revenue vs expenses', text:'What you earned and spent each month.', styles:['bar', 'line'], monthly:true },
+  billed_vs_collected:{ name:'Sales vs money collected', text:'What you billed and what customers have paid, each month.', styles:['bar', 'line'], monthly:true },
+  rev_vs_target:{ name:'Revenue vs target', text:'Each month\'s revenue against the sales target you set.', styles:['bar', 'line'], monthly:true },
+  exp_by_cat:{ name:'Where the money goes', text:'Expenses by category for the dates chosen above.', styles:['doughnut', 'pie', 'bar'] },
+  top_customers:{ name:'Top customers', text:'Your five biggest customers by revenue for the dates chosen above.', styles:['bar', 'pie', 'doughnut'] },
+};
+const PALETTE = [COLORS.navy, COLORS.gold, COLORS.teal, COLORS.coral, COLORS.violet, COLORS.emerald, COLORS.amber, COLORS.sky];
+
+function monthlyConfig(kind, style, series) {
+  const line = style === 'line';
+  const set = (label, key, color) => ({ type:line ? 'line' : 'bar', label, data:series.map(r => Math.round(r[key])), ...(line ? { borderColor:color, backgroundColor:color, tension:.3, pointRadius:3.5, borderWidth:2.5 } : { backgroundColor:color, borderRadius:8, maxBarThickness:22 }) });
+  let datasets;
+  if (kind === 'rev_vs_exp') datasets = [set('Revenue (ex-GST)', 'revenue', COLORS.navy), set('Expenses', 'expenses', COLORS.gold)];
+  else if (kind === 'billed_vs_collected') datasets = [set('Sales billed (incl. GST)', 'billed', COLORS.navy), set('Money collected', 'collected', COLORS.teal)];
+  else datasets = [set('Revenue (ex-GST)', 'revenue', COLORS.violet), { type:'line', label:'Sales target', data:series.map(r => r.target === null ? null : Math.round(r.target)), borderColor:COLORS.coral, backgroundColor:COLORS.coral, borderDash:[7, 5], borderWidth:2.5, pointRadius:4, tension:.15, spanGaps:false }];
+  return { type:line ? 'line' : 'bar', data:{ labels:MONTHS, datasets },
+    options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false }, scales:{ x:{ grid:{ display:false } }, y:{ ticks:{ callback:moneyTick }, grid:gridY } },
+      plugins:{ legend:{ position:'bottom' }, tooltip:{ callbacks:{ label:ctx => ctx.parsed.y === null ? ' No target set' : moneyTip(ctx) } } } } };
+}
+function shareConfig(style, rows) { // rows: [[name, amount]]
+  const pie = style === 'pie' || style === 'doughnut';
+  const labels = rows.map(r => r[0]), data = rows.map(r => Math.round(r[1]));
+  if (pie) return { type:style, data:{ labels, datasets:[{ data, backgroundColor:PALETTE, borderWidth:0, hoverOffset:6 }] },
+    options:{ responsive:true, maintainAspectRatio:false, cutout:style === 'doughnut' ? '62%' : 0, plugins:{ legend:{ position:'bottom' }, tooltip:{ callbacks:{ label:c => ` ${c.label}: ${inr(c.parsed)}` } } } } };
+  return { type:'bar', data:{ labels, datasets:[{ label:'Amount', data, backgroundColor:PALETTE, borderRadius:8, maxBarThickness:26 }] },
+    options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, scales:{ x:{ ticks:{ callback:moneyTick }, grid:gridY }, y:{ grid:{ display:false } } }, plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label:c => ` ${inr(c.parsed.x)}` } } } } };
+}
+
+function MyChart({ chart, db, range, series, stats, year }) {
+  const info = DASH_CHARTS[chart.kind];
+  if (!info) return null;
+  const style = info.styles.includes(chart.type) ? chart.type : info.styles[0];
+  let rows = null, config, when;
+  if (info.monthly) { config = monthlyConfig(chart.kind, style, series); when = `Monthly · ${year}`; }
+  else {
+    if (chart.kind === 'exp_by_cat') { const by = {}; db.expenses.filter(e => e.date >= range.start && e.date <= range.end).forEach(e => { by[e.cat] = (by[e.cat] || 0) + num(e.amount); }); rows = Object.entries(by).sort((a, b) => b[1] - a[1]); }
+    else rows = stats.topCustomers;
+    rows = rows.filter(r => r[1] > 0).slice(0, 8);
+    config = shareConfig(style, rows); when = rangeLabel(range, db.settings.fyStart);
+  }
+  const title = chart.title || info.name;
+  const empty = rows && rows.length === 0;
+  return (
+    <section className="card" aria-label={title}>
+      <div className="mb-3 flex items-center justify-between gap-2"><h2 className="h-title">{title}</h2><Tag tone="slate">{when}</Tag></div>
+      {empty ? <p className="py-10 text-center text-sm text-muted">Nothing to show for these dates yet.</p> : <ChartCanvas config={config} height={260} label={`${title}, ${when}`} />}
+    </section>
+  );
+}
+
+function CustomizeModal({ layout, onSave, onClose }) {
+  const [hide, setHide] = useState(layout.hide || []), [charts, setCharts] = useState(layout.charts || []), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const newId = () => 'c' + Math.random().toString(16).slice(2, 8);
+  const add = kind => setCharts(c => [...c, { id:newId(), kind, type:DASH_CHARTS[kind].styles[0], title:'' }]);
+  const upd = (id, p) => setCharts(c => c.map(x => x.id === id ? { ...x, ...p } : x));
+  const move = (i, d) => setCharts(c => { const n = [...c], j = i + d; if (j < 0 || j >= n.length) return c; [n[i], n[j]] = [n[j], n[i]]; return n; });
+  const save = async () => { setBusy(true); setErr(''); try { await onSave({ hide, charts }); onClose(); } catch (e) { setErr(e.message); setBusy(false); } };
+  return (
+    <Modal open onClose={onClose} title="Customize dashboard" wide>
+      <h2 className="pr-10 text-xl font-extrabold tracking-tight text-navy">Customize your dashboard</h2>
+      <p className="mt-1 text-sm text-muted">Only you see these changes. Choose what to show and add the charts you like.</p>
+
+      <p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider text-muted">Show on the dashboard</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {DASH_SECTIONS.map(([id, label, text]) => (
+          <label key={id} className="flex items-start gap-3 rounded-2xl bg-sand/70 px-3 py-2.5 text-sm">
+            <input type="checkbox" className="mt-1" checked={!hide.includes(id)} onChange={e => setHide(h => e.target.checked ? h.filter(x => x !== id) : [...h, id])} />
+            <span><b className="text-navy">{label}</b><span className="block text-xs text-muted">{text}</span></span>
+          </label>))}
+      </div>
+
+      <p className="mb-2 mt-6 text-xs font-bold uppercase tracking-wider text-muted">My charts ({charts.length})</p>
+      {charts.length === 0 ? <p className="rounded-2xl bg-sand/70 p-4 text-sm text-muted">No charts added yet. Pick one below.</p> : (
+        <ul className="space-y-2">
+          {charts.map((c, i) => { const info = DASH_CHARTS[c.kind]; return (
+            <li key={c.id} className="rounded-2xl bg-sand/70 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="text-navy">{info.name}</b>
+                <span className="ml-auto flex items-center gap-1">
+                  <button type="button" aria-label={`Move ${info.name} up`} disabled={i === 0} onClick={() => move(i, -1)} className="btn btn-ghost !px-3 !py-1.5 disabled:opacity-30"><Icon name="chevL" size={14} className="rotate-90" /></button>
+                  <button type="button" aria-label={`Move ${info.name} down`} disabled={i === charts.length - 1} onClick={() => move(i, 1)} className="btn btn-ghost !px-3 !py-1.5 disabled:opacity-30"><Icon name="chevR" size={14} className="rotate-90" /></button>
+                  <button type="button" onClick={() => setCharts(x => x.filter(y => y.id !== c.id))} className="btn btn-danger-ghost !px-3 !py-1.5"><Icon name="trash" size={14} />Remove</button>
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <Seg label={`Chart style for ${info.name}`} value={c.type} onChange={v => upd(c.id, { type:v })} options={info.styles.map(v => ({ v, label:STYLE_NAMES[v] }))} />
+                <input aria-label={`Title for ${info.name}`} className="input !w-64" maxLength={60} placeholder={`Title (optional): ${info.name}`} value={c.title} onChange={e => upd(c.id, { title:e.target.value })} />
+              </div>
+            </li>); })}
+        </ul>)}
+
+      <p className="mb-2 mt-6 text-xs font-bold uppercase tracking-wider text-muted">Add a chart</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {Object.entries(DASH_CHARTS).map(([kind, info]) => (
+          <button key={kind} type="button" disabled={charts.length >= 12} onClick={() => add(kind)} className="flex items-start gap-3 rounded-2xl border border-line bg-white p-3 text-left hover:border-gold disabled:opacity-40">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-navy/[.07] text-navy"><Icon name="plus" size={16} /></span>
+            <span><b className="text-navy">{info.name}</b><span className="block text-xs text-muted">{info.text}</span><span className="mt-1 block text-[11px] font-semibold text-gold-dark">{info.styles.map(s => STYLE_NAMES[s]).join(' · ')}</span></span>
+          </button>))}
+      </div>
+
+      {err && <p role="alert" className="mt-4 text-sm font-semibold text-rose-600">{err}</p>}
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <button type="button" disabled={busy} onClick={save} className="btn btn-primary">{busy ? 'Saving…' : 'Save dashboard'}</button>
+        <button type="button" onClick={onClose} className="btn btn-soft">Cancel</button>
+        <button type="button" onClick={() => { setHide([]); setCharts([]); }} className="btn btn-ghost ml-auto">Reset to standard</button>
+      </div>
+    </Modal>
+  );
+}
+
+function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice, layout, onSaveLayout }) {
   const fy = db.settings.fyStart;
+  const [customize, setCustomize] = useState(false);
+  const hide = layout.hide || [], show = id => !hide.includes(id), custom = layout.charts || [];
   const stats = useMemo(() => rangeStats(db, range.start, range.end), [db, range]);
   const eff = useMemo(() => effectiveTarget(db, range.start, range.end), [db, range]);
   const sug = useMemo(() => suggestMonthly(db), [db]);
@@ -103,17 +224,17 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <RangePicker range={range} setRange={setRange} fyStart={fy} />
-        <button onClick={notice} className="btn btn-soft"><Icon name="bell" size={15} />Today's focus</button>
+        <div className="flex flex-wrap gap-2"><button onClick={() => setCustomize(true)} className="btn btn-soft"><Icon name="sliders" size={15} />Customize</button><button onClick={notice} className="btn btn-soft"><Icon name="bell" size={15} />Today's focus</button></div>
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+      {show('metrics') && <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
         <StatChip icon="trend" tone="navy" label="Revenue (ex-GST)" value={inr(stats.revenue)} sub={eff ? <span><b className="text-navy">{Math.round(stats.revenue / eff.value * 100)}%</b> of {inr(eff.value)} target</span> : `${stats.count} invoices in this period`} />
         <StatChip icon="wallet" tone="teal" label="Collected" value={inr(stats.collected)} sub={<span><b className="text-navy">{rate}%</b> of {inr(stats.billed)} billed</span>} />
         <StatChip icon="receipt" tone="coral" label="Outstanding" value={inr(stats.outstanding)} sub={`${stats.openCount} invoice${stats.openCount === 1 ? '' : 's'} open`} />
         <StatChip icon="spark" tone="gold" label="Net profit" value={<span className={stats.profit < 0 ? 'text-rose-600' : ''}>{inr(stats.profit)}</span>} sub={`Expenses ${inr(stats.expenses)} · margin ${margin}%`} />
-      </div>
+      </div>}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {show('quick') && <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[['Invoices', stats.count, 'file', 'GST ' + inr(stats.gst) + ' collected'], ['Sq.ft billed', stats.sqft.toFixed(0), 'tag', 'Job work area'], ['Average invoice', inr(stats.avg), 'trend', 'Ex-GST'], ['Proforma open', stats.proCount, 'receipt', inr(stats.proValue) + ' · not in revenue']].map(([l, v, ic, sub]) => (
           <div key={l} className="flex items-center gap-3 rounded-2xl bg-white/60 px-4 py-3 ring-1 ring-navy/5">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-navy/[.07] text-navy"><Icon name={ic} size={17} /></span>
@@ -121,34 +242,34 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice }) {
             <div className="ml-auto hidden text-right text-[11px] text-muted lg:block">{sub}</div>
           </div>
         ))}
-      </div>
+      </div>}
 
-      <div className="grid gap-5 xl:grid-cols-3">
-        <TargetCard db={db} range={range} stats={stats} eff={eff} sug={sug} go={go} />
-        <section className="card xl:col-span-2" aria-labelledby="re-h">
+      {(show('target') || show('revexp')) && <div className={`grid gap-5 ${show('target') && show('revexp') ? 'xl:grid-cols-3' : ''}`}>
+        {show('target') && <TargetCard db={db} range={range} stats={stats} eff={eff} sug={sug} go={go} />}
+        {show('revexp') && <section className={`card ${show('target') ? 'xl:col-span-2' : ''}`} aria-labelledby="re-h">
           <div className="mb-3 flex items-center justify-between"><h2 id="re-h" className="h-title">Revenue vs expenses · {year}</h2><Tag tone="navy">Monthly</Tag></div>
           <RevExpChart series={series} year={year} />
-        </section>
-      </div>
+        </section>}
+      </div>}
 
-      <div className="grid gap-5 xl:grid-cols-3">
-        <section className="card xl:col-span-2" aria-labelledby="rt-h">
+      {(show('targetchart') || show('mix')) && <div className={`grid gap-5 ${show('targetchart') && show('mix') ? 'xl:grid-cols-3' : ''}`}>
+        {show('targetchart') && <section className={`card ${show('mix') ? 'xl:col-span-2' : ''}`} aria-labelledby="rt-h">
           <div className="mb-3 flex items-center justify-between"><h2 id="rt-h" className="h-title">Monthly revenue vs sales target · {year}</h2><Tag tone="violet">Target tracking</Tag></div>
           <TargetChart series={series} year={year} />
           {!series.some(r => r.target !== null) && <p className="mt-2 text-xs text-muted">No monthly targets yet. Set one on the Targets page and it appears here as a dashed line.</p>}
-        </section>
-        <section className="card" aria-labelledby="mix-h">
+        </section>}
+        {show('mix') && <section className="card" aria-labelledby="mix-h">
           <h2 id="mix-h" className="h-title mb-3">Revenue by billing type</h2>
           {stats.revenue > 0 ? <ChartCanvas config={mixConfig} height={210} label="Revenue split between sq.ft job work and item billing" /> : <p className="py-10 text-center text-sm text-muted">No sales in this period.</p>}
           <div className="mt-3 space-y-1.5 text-sm">
             <div className="flex justify-between"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-navy" />Sq.ft job work</span><b>{inr(sqftRev)}</b></div>
             <div className="flex justify-between"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-gold" />Item / rate</span><b>{inr(itemRev)}</b></div>
           </div>
-        </section>
-      </div>
+        </section>}
+      </div>}
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <section className="card" aria-labelledby="ob-h">
+      {(show('pending') || show('recent')) && <div className={`grid gap-5 ${show('pending') && show('recent') ? 'xl:grid-cols-2' : ''}`}>
+        {show('pending') && <section className="card" aria-labelledby="ob-h">
           <div className="mb-3 flex items-center justify-between"><h2 id="ob-h" className="h-title">Pending payments</h2><button onClick={() => go('collections')} className="text-sm font-semibold text-gold-dark hover:underline">See all</button></div>
           {pending.length === 0 ? <EmptyState icon="check" title="All paid up" text="No pending payments right now." /> : (
             <ul className="divide-y divide-line">
@@ -164,8 +285,8 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice }) {
               ))}
             </ul>
           )}
-        </section>
-        <section className="card" aria-labelledby="ri-h">
+        </section>}
+        {show('recent') && <section className="card" aria-labelledby="ri-h">
           <div className="mb-3 flex items-center justify-between"><h2 id="ri-h" className="h-title">Recent invoices</h2><button onClick={() => go('invoices')} className="text-sm font-semibold text-gold-dark hover:underline">See all</button></div>
           {recent.length === 0 ? <EmptyState title="No invoices yet" text="Create your first invoice to see it here." /> : (
             <ul className="divide-y divide-line">
@@ -179,8 +300,11 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice }) {
                 </li>); })}
             </ul>
           )}
-        </section>
-      </div>
+        </section>}
+      </div>}
+
+      {custom.length > 0 && <div className="grid gap-5 lg:grid-cols-2">{custom.map(c => <MyChart key={c.id} chart={c} db={db} range={range} series={series} stats={stats} year={year} />)}</div>}
+      {customize && <CustomizeModal layout={layout} onSave={onSaveLayout} onClose={() => setCustomize(false)} />}
     </div>
   );
 }

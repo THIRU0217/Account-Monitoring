@@ -26,6 +26,7 @@ class User(Base):
     must_change: Mapped[bool] = mapped_column(Boolean, default=False)
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # raised to end every older login token
     last_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dashboard: Mapped[dict | None] = mapped_column(Json, nullable=True)  # this person's own dashboard layout: hidden sections and added charts
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

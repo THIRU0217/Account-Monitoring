@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from datetime import datetime, timezone
 
-from ..core import audit, ser_user, touch
+from ..core import audit, clean_dashboard, ser_user, touch
 from ..db import get_db
 from ..models import User
 from ..security import (admin_user, current_user, hash_password, login_blocked, login_failed, login_ok,
@@ -63,6 +63,17 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 @router.get("/auth/me")
 def me(user: User = Depends(current_user)):
     return ser_user(user)
+
+
+@router.put("/auth/dashboard")
+def save_dashboard(layout: dict, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Saves the signed-in person's own dashboard layout. It changes nothing for anyone else, so the shared data version is left alone."""
+    try:
+        user.dashboard = clean_dashboard(layout)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    return user.dashboard
 
 
 @router.post("/auth/change-password")

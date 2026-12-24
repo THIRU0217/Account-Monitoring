@@ -97,3 +97,7 @@ Admin, Settings, **Invoice template**:
 - **Payment modes** is a list you edit, one per line (up to 12): Cash, GPay, PhonePe, UPI, Net banking, Cash on delivery and so on. The mode (and an optional reference number) is chosen when an advance or a payment is recorded, shown in the invoice panel, printed on the bill as "Paid by", and included in the Excel Payments sheet (optional `Mode` and `Reference` columns) and in backups.
 - **Terms & conditions** is printed at the bottom of every invoice.
 
+
+## Customize the dashboard
+
+On the Dashboard, **Customize** lets each person choose which sections to show and add charts without any setup: Revenue vs expenses, Sales vs money collected, Revenue vs target, Where the money goes (expenses by category) and Top customers. Each chart can be drawn as a line, bar, pie or donut where that makes sense, and given its own title. The layout is saved on the server per person, so it follows them to any device and does not change anyone else's dashboard. "Reset to standard" brings back the original dashboard.

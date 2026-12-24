@@ -153,6 +153,7 @@ function App({ boot, onLogout }) {
     saving.current = false;
   };
   const recordPayment = async (no, amount, mode = '', ref = '') => { try { putInvoice(await POST(`/invoices/${encodeURIComponent(no)}/payments`, { amount, mode, ref })); setToast(`Payment of ${inr2(amount)} recorded`); afterWrite(); } catch (e) { fail(e); } };
+  const saveLayout = async layout => { const saved = await PUT('/auth/dashboard', layout); setUser(u => ({ ...u, dashboard:saved })); setToast('Dashboard saved'); };
   const voidPayment = async (no, id) => { try { putInvoice(await DEL(`/invoices/${encodeURIComponent(no)}/payments/${id}`)); setToast('Payment voided'); afterWrite(); } catch (e) { fail(e); } };
   const deleteInvoice = async no => { try { await DEL('/invoices/' + encodeURIComponent(no)); setDb(d => ({ ...d, invoices:d.invoices.filter(i => i.no !== no) })); setSelNo(null); setToast(`Deleted ${no}`); afterWrite(); } catch (e) { fail(e); } };
   const convertInvoice = async no => {
@@ -194,7 +195,7 @@ function App({ boot, onLogout }) {
   const years = [...new Set([+year, ...db.invoices.map(i => +i.date.slice(0, 4)), ...db.expenses.map(e => +e.date.slice(0, 4))])].sort((a, b) => a - b);
 
   let content;
-  if (page === 'dashboard') content = <DashboardPage db={db} range={range} setRange={setRange} openInv={openInv} go={go} onRemind={inv => setShare({ no:inv.no, kind:'reminder' })} notice={() => setNotice(true)} />;
+  if (page === 'dashboard') content = <DashboardPage layout={user.dashboard || {}} onSaveLayout={saveLayout} db={db} range={range} setRange={setRange} openInv={openInv} go={go} onRemind={inv => setShare({ no:inv.no, kind:'reminder' })} notice={() => setNotice(true)} />;
   else if (page === 'targets') content = <TargetsPage db={db} range={range} setRange={setRange} admin={admin} askAdmin={askAdmin} onSaveTarget={saveTarget} onDeleteTarget={deleteTarget} />;
   else if (page === 'invoices') content = <InvoicesPage db={db} selNo={selNo} setSelNo={setSelNo} onNew={startNew} drawerProps={drawerProps} />;
   else if (page === 'new') content = <NewInvoicePage db={db} draft={draft} setDraft={setDraft} onSave={saveInvoice} />;

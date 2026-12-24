@@ -25,7 +25,7 @@ def add_missing_columns():
     stamp = "timestamptz" if pg else "datetime"
     wanted = {"invoices": [("layout", "jsonb" if pg else "json")],
               "payments": [("mode", "varchar(30) not null default ''"), ("ref", "varchar(60) not null default ''")],
-              "users": [("token_version", "integer not null default 0"), ("last_login", stamp)]}
+              "users": [("token_version", "integer not null default 0"), ("last_login", stamp), ("dashboard", "jsonb" if pg else "json")]}
     for table, cols in wanted.items():
         have = {c["name"] for c in inspect(engine).get_columns(table)}  # SQLite has no ADD COLUMN IF NOT EXISTS, so look first
         for name, kind in cols:
