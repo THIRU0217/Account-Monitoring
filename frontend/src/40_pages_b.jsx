@@ -281,7 +281,7 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
       case 'size': return <td key={id} className={td}><input aria-label={`Size line ${i + 1}`} className="input" value={l.size || ''} onChange={e => setLine(i, { size:e.target.value })} placeholder="e.g. 6 × 4 ft" /></td>;
       case 'qty': return <td key={id} className={td}><input aria-label={`Quantity line ${i + 1}`} inputMode="numeric" className="input" value={l.qty} onChange={e => setLine(i, { qty:e.target.value })} /></td>;
       case 'area': return sq ? <td key={id} className={td + ' text-right tabular-nums text-muted'}>{l.sqft.toFixed(2)}</td>
-        : <td key={id} className={td}><input aria-label={`Sq.ft line ${i + 1}`} inputMode="decimal" className="input" value={l.area ?? ''} onChange={e => setLine(i, { area:e.target.value })} /></td>;
+        : <td key={id} className={td}><input aria-label={`Sq.ft line ${i + 1}`} inputMode="decimal" className="input" value={l.area ?? ''} onChange={e => setLine(i, { area:e.target.value.replace(/[^\d.]/g, '') })} /></td>;
       case 'rate': return <td key={id} className={td}><input aria-label={`Rate line ${i + 1}`} inputMode="decimal" className="input" value={l.rate} onChange={e => setLine(i, { rate:e.target.value })} /></td>;
       default: return <td key={id} className={td + ' text-right font-bold tabular-nums text-navy'}>{inr2(l.amount)}</td>;
     }

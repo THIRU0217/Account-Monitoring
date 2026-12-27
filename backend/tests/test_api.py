@@ -121,3 +121,13 @@ def test_users_and_password(client, admin):
         client.post("/api/auth/login", json={"username": "ghost", "password": "x"})
     assert client.post("/api/auth/login", json={"username": "ghost", "password": "x"}).status_code == 429
     security._fails.clear()
+
+
+def test_area_text_is_forgiven(client, admin):
+    """A client typed 'Nil' in the Sq.ft box and Save failed with 'Input should be a valid number'."""
+    h = admin
+    for typed, want in [("Nil", 0), ("1,200", 1200), ("120 sq.ft", 120), ("", 0), (45.5, 45.5)]:
+        body = {"customer": "Area Test", "mode": "item", "lines": [{"desc": "Door", "qty": 1, "rate": 100, "area": typed}]}
+        r = client.post("/api/invoices", json=body, headers=h)
+        assert r.status_code == 201, (typed, r.text)
+        assert r.json()["lines"][0]["area"] == want

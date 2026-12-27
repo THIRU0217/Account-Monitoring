@@ -1,4 +1,5 @@
 import datetime as dt
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -22,6 +23,14 @@ def _num(v):
     return v
 
 
+def _num_text(v):
+    """Typed boxes: '1,200', '₹ 500', '120 sq.ft' become numbers; text such as 'Nil' or 'NA' becomes 0."""
+    if isinstance(v, str):
+        m = re.search(r"\d[\d,]*\.?\d*|\.\d+", v.replace("₹", ""))
+        return float(m.group().replace(",", "")) if m else 0.0
+    return _num(v)
+
+
 class LineIn(BaseModel):
     desc: str = ""
     pdesc: str = ""
@@ -32,7 +41,8 @@ class LineIn(BaseModel):
     rate: float = 0
     area: float = Field(default=0, ge=0)  # total sq.ft of an item-mode line; shown on the bill, not priced
     extra: dict[str, str] = {}  # values of the client's extra columns, by column key
-    _n = field_validator("h", "w", "qty", "rate", "area", mode="before")(_num)
+    _n = field_validator("h", "w", "qty", "rate", mode="before")(_num)
+    _a = field_validator("area", mode="before")(_num_text)  # shown on the bill, never priced, so be forgiving
     _x = field_validator("extra", mode="before")(lambda v: {} if not isinstance(v, dict) else {str(k): "" if x is None else str(x) for k, x in list(v.items())[:20]})
 
 
