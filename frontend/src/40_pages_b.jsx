@@ -260,7 +260,11 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
   const removeLine = i => setDraft(d => ({ ...d, lines:d.lines.filter((_, idx) => idx !== i) }));
   const addLine = () => setDraft(d => ({ ...d, lines:[...d.lines, newLine(d.mode, db.items, db.jobs)] }));
   const c = calc({ ...draft, payments:draft.advance ? [{ amount:num(draft.advance) }] : [] });
-  const ready = draft.customer.trim() && c.subtotal > 0;
+  const adv = num(draft.advance);
+  const problem = !draft.customer.trim() ? 'Add a customer name.' : c.subtotal <= 0 ? 'Add at least one priced line.'
+    : draft.lines.some(l => calc({ ...draft, lines:[l] }).subtotal > 0 && !String(l.desc || '').trim()) ? 'Every priced line needs a description.'
+    : adv < 0 ? "Advance can't be negative." : adv > c.total + 0.01 ? 'Advance is more than the bill total.' : '';
+  const ready = !problem;
   const no = pro ? db.settings.proPrefix + String(db.nextProNo).padStart(4, '0') : db.settings.prefix + String(db.nextNo).padStart(4, '0');
   const sub = 'px-2 pb-2 text-left text-[10px] font-bold uppercase tracking-[.12em] text-muted';
   // columns the client added or hid in Settings
@@ -361,7 +365,7 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
             <div className="flex justify-between"><dt className="text-white/65">Balance after advance</dt><dd className="font-bold">{inr2(c.balance)}</dd></div>
           </dl>
           <button onClick={onSave} disabled={!ready} className="btn btn-gold mt-5 w-full !py-3.5 disabled:cursor-not-allowed disabled:opacity-40">{pro ? 'Save proforma' : 'Save invoice'}</button>
-          {!ready && <p className="mt-2 text-center text-xs text-white/60">Add a customer name and at least one priced line.</p>}
+          {!ready && <p className="mt-2 text-center text-xs text-white/60">{problem}</p>}
         </section>
       </div>
     </div>

@@ -131,3 +131,36 @@ def test_area_text_is_forgiven(client, admin):
         r = client.post("/api/invoices", json=body, headers=h)
         assert r.status_code == 201, (typed, r.text)
         assert r.json()["lines"][0]["area"] == want
+
+
+def _inv(**kw):
+    b = {"customer": "Edge", "mode": "item", "lines": [{"desc": "Door", "qty": 1, "rate": 100}]}
+    b.update(kw)
+    return b
+
+
+def test_typed_numbers_are_understood(client, admin):
+    r = client.post("/api/invoices", json=_inv(lines=[{"desc": "D", "qty": "2", "rate": "₹1,500"}], gst="18%", offer="10%", advance="1,000"), headers=admin)
+    assert r.status_code == 201, r.text
+    j = r.json()
+    assert j["lines"][0]["rate"] == 1500 and j["gst"] == 18
+
+
+def test_bad_input_is_refused(client, admin):
+    import datetime as dt
+    far = (dt.date.today() + dt.timedelta(days=400)).isoformat()
+    bad = [
+        _inv(lines=[{"desc": "D", "qty": "two", "rate": 5}]),
+        _inv(lines=[{"desc": "D", "qty": 1, "rate": -5}]),
+        _inv(customer="   "),
+        _inv(advance=999999),
+        _inv(gst=500),
+        _inv(lines=[{"desc": "D", "qty": 1, "rate": 1e30}]),
+        _inv(date="2099-01-01"),
+        _inv(date=far),
+        _inv(lines=[{"desc": "  ", "qty": 1, "rate": 100}]),
+    ]
+    for b in bad:
+        r = client.post("/api/invoices", json=b, headers=admin)
+        assert r.status_code in (400, 422), (b, r.status_code)
+    assert client.post("/api/invoices", json=_inv(advance=100), headers=admin).status_code == 201  # advance equal to total is fine

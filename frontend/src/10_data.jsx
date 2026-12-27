@@ -97,7 +97,7 @@ const inrShort = n => {
   if (v >= 1e3) return s + '₹' + (v / 1e3).toFixed(v >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k';
   return s + '₹' + Math.round(v);
 };
-const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+const num = v => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/[₹,%\s]/g, '')); return isFinite(n) ? n : 0; };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- invoices ---------- */

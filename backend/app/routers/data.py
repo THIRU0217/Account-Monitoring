@@ -23,6 +23,19 @@ def _num(v):
     return v
 
 
+def _money(v):
+    """Typed boxes: '1,500', '₹1500', '18%', ' 12 ' are numbers; '' is 0; real text is left alone so it is refused with a clear message."""
+    if isinstance(v, str):
+        t = v.replace("₹", "").replace(",", "").replace("%", "").strip()
+        if t == "":
+            return 0.0
+        try:
+            return float(t) if re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)", t) else v
+        except ValueError:
+            return v
+    return _num(v)
+
+
 def _num_text(v):
     """Typed boxes: '1,200', '₹ 500', '120 sq.ft' become numbers; text such as 'Nil' or 'NA' becomes 0."""
     if isinstance(v, str):
@@ -35,13 +48,13 @@ class LineIn(BaseModel):
     desc: str = ""
     pdesc: str = ""
     size: str = ""
-    h: float = 0
-    w: float = 0
-    qty: float = 0
-    rate: float = 0
+    h: float = Field(default=0, ge=0, le=10_000)
+    w: float = Field(default=0, ge=0, le=10_000)
+    qty: float = Field(default=0, ge=0, le=1_000_000)
+    rate: float = Field(default=0, ge=0, le=100_000_000)
     area: float = Field(default=0, ge=0)  # total sq.ft of an item-mode line; shown on the bill, not priced
     extra: dict[str, str] = {}  # values of the client's extra columns, by column key
-    _n = field_validator("h", "w", "qty", "rate", mode="before")(_num)
+    _n = field_validator("h", "w", "qty", "rate", mode="before")(_money)
     _a = field_validator("area", mode="before")(_num_text)  # shown on the bill, never priced, so be forgiving
     _x = field_validator("extra", mode="before")(lambda v: {} if not isinstance(v, dict) else {str(k): "" if x is None else str(x) for k, x in list(v.items())[:20]})
 
@@ -55,15 +68,23 @@ class InvoiceIn(BaseModel):
     address: str = ""
     phone: str = ""
     gstin: str = ""
-    gst: float = 0
-    discount: float = 0
+    gst: float = Field(default=0, ge=0, le=100)
+    discount: float = Field(default=0, ge=0, le=1_000_000_000)
     offer: float | None = Field(default=None, ge=0, le=100)  # percent; replaces discount when given
-    advance: float = 0
+    advance: float = Field(default=0, ge=0, le=1_000_000_000)
     advanceMode: str = Field(default="", max_length=30)
     advanceRef: str = Field(default="", max_length=60)
     lines: list[LineIn] = Field(min_length=1, max_length=200)
-    _n = field_validator("gst", "discount", "advance", mode="before")(_num)
-    _o = field_validator("offer", mode="before")(lambda v: None if v == "" else v)
+    _n = field_validator("gst", "discount", "advance", mode="before")(_money)
+    _o = field_validator("offer", mode="before")(lambda v: None if isinstance(v, str) and not v.strip() else _money(v))
+    _c = field_validator("customer", mode="before")(lambda v: v.strip() if isinstance(v, str) else v)
+
+    @field_validator("date")
+    @classmethod
+    def _date_ok(cls, v):
+        if v is not None and (v > today() + dt.timedelta(days=90) or v < dt.date(2000, 1, 1)):
+            raise ValueError("date must be within the next 90 days and not before the year 2000")
+        return v
 
 
 class InvoicePatch(BaseModel):
@@ -154,6 +175,9 @@ def create_invoice(body: InvoiceIn, db: Session = Depends(get_db), user: User = 
     lines = [l for l in lines if core.line_amount(l, mode) > 0]
     if not lines:
         raise HTTPException(400, "Add at least one line with an amount.")
+    for n, l in enumerate(lines, 1):
+        if not l["desc"].strip():
+            raise HTTPException(400, f"Line {n} has an amount but no description.")
     s = get_settings(db)
     try:
         for l in lines:
@@ -171,7 +195,9 @@ def create_invoice(body: InvoiceIn, db: Session = Depends(get_db), user: User = 
     if body.offer is not None:
         inv.discount = round(invoice_totals(inv)["subtotal"] * body.offer / 100, 2)
     total = invoice_totals(inv)["total"]
-    adv = min(max(0.0, body.advance), total)
+    if body.advance > total + 0.01:
+        raise HTTPException(400, f"The advance (₹{body.advance:,.2f}) is more than the bill total (₹{total:,.2f}).")
+    adv = min(body.advance, total)
     if adv > 0:
         inv.payments.append(Payment(date=inv.date, amount=round(adv, 2), created_by=user.username, mode=body.advanceMode.strip(), ref=body.advanceRef.strip()))
     db.add(inv)

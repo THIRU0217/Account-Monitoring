@@ -15,7 +15,7 @@ def settings(client, h):
 
 
 def invoice(client, h, **kw):
-    return client.post("/api/invoices", headers=h, json={"customer": "P", "mode": "item", "billType": "nongst", "lines": [{"qty": 1, "rate": 1000}], **kw})
+    return client.post("/api/invoices", headers=h, json={"customer": "P", "mode": "item", "billType": "nongst", "lines": [{"desc": "Item", "qty": 1, "rate": 1000}], **kw})
 
 
 def test_defaults_terms_and_modes(client, admin):

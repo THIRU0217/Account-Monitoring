@@ -5,12 +5,20 @@ const TOKEN_KEY = 'mas-token';
 const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } };
 const setToken = t => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch (e) {} };
 
+const FIELD_NAMES = { rate:'Rate', qty:'Quantity', h:'Height', w:'Width', area:'Sq.ft', gst:'GST %', offer:'Offer %', advance:'Advance', discount:'Discount', customer:'Customer name', date:'Date', amount:'Amount', desc:'Description', phone:'Phone' };
 function errText(body, status) {
   const d = body && body.detail;
   if (typeof d === 'string') return d;
   if (Array.isArray(d) && d.length) {
-    const first = d[0], field = (first.loc || []).filter(x => x !== 'body').slice(-1)[0];
-    return `${field ? field + ': ' : ''}${first.msg || 'Invalid value'}`.replace('String should have at least 1 character', 'is required');
+    const first = d[0], loc = (first.loc || []).filter(x => x !== 'body'), field = loc.filter(x => typeof x === 'string').slice(-1)[0];
+    const li = loc.indexOf('lines'), line = li >= 0 && typeof loc[li + 1] === 'number' ? ` on line ${loc[li + 1] + 1}` : '';
+    const name = (FIELD_NAMES[field] || field || 'A value') + line;
+    const t = first.type || '', msg = String(first.msg || '').replace(/^Value error, /, '');
+    if (t.includes('parsing') || t.includes('type')) return `${name} must be a number.`;
+    if (t === 'greater_than_equal') return `${name} can't be negative.`;
+    if (t === 'less_than_equal' || t === 'less_than') return `${name} is too high.`;
+    if (t === 'string_too_short' || t === 'missing') return `${name} is required.`;
+    return `${name}: ${msg || 'Invalid value'}`;
   }
   return status >= 500 ? 'Server problem. Please try again in a moment.' : 'Request failed.';
 }

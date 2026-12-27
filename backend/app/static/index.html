@@ -918,7 +918,7 @@ const inrShort = n => {
   return s + '₹' + Math.round(v);
 };
 const num = v => {
-  const n = parseFloat(v);
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/[₹,%\s]/g, ''));
   return isFinite(n) ? n : 0;
 };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1646,13 +1646,39 @@ const setToken = t => {
     t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
   } catch (e) {}
 };
+const FIELD_NAMES = {
+  rate: 'Rate',
+  qty: 'Quantity',
+  h: 'Height',
+  w: 'Width',
+  area: 'Sq.ft',
+  gst: 'GST %',
+  offer: 'Offer %',
+  advance: 'Advance',
+  discount: 'Discount',
+  customer: 'Customer name',
+  date: 'Date',
+  amount: 'Amount',
+  desc: 'Description',
+  phone: 'Phone'
+};
 function errText(body, status) {
   const d = body && body.detail;
   if (typeof d === 'string') return d;
   if (Array.isArray(d) && d.length) {
     const first = d[0],
-      field = (first.loc || []).filter(x => x !== 'body').slice(-1)[0];
-    return `${field ? field + ': ' : ''}${first.msg || 'Invalid value'}`.replace('String should have at least 1 character', 'is required');
+      loc = (first.loc || []).filter(x => x !== 'body'),
+      field = loc.filter(x => typeof x === 'string').slice(-1)[0];
+    const li = loc.indexOf('lines'),
+      line = li >= 0 && typeof loc[li + 1] === 'number' ? ` on line ${loc[li + 1] + 1}` : '';
+    const name = (FIELD_NAMES[field] || field || 'A value') + line;
+    const t = first.type || '',
+      msg = String(first.msg || '').replace(/^Value error, /, '');
+    if (t.includes('parsing') || t.includes('type')) return `${name} must be a number.`;
+    if (t === 'greater_than_equal') return `${name} can't be negative.`;
+    if (t === 'less_than_equal' || t === 'less_than') return `${name} is too high.`;
+    if (t === 'string_too_short' || t === 'missing') return `${name} is required.`;
+    return `${name}: ${msg || 'Invalid value'}`;
   }
   return status >= 500 ? 'Server problem. Please try again in a moment.' : 'Request failed.';
 }
@@ -4331,7 +4357,12 @@ function NewInvoicePage({
       amount: num(draft.advance)
     }] : []
   });
-  const ready = draft.customer.trim() && c.subtotal > 0;
+  const adv = num(draft.advance);
+  const problem = !draft.customer.trim() ? 'Add a customer name.' : c.subtotal <= 0 ? 'Add at least one priced line.' : draft.lines.some(l => calc({
+    ...draft,
+    lines: [l]
+  }).subtotal > 0 && !String(l.desc || '').trim()) ? 'Every priced line needs a description.' : adv < 0 ? "Advance can't be negative." : adv > c.total + 0.01 ? 'Advance is more than the bill total.' : '';
+  const ready = !problem;
   const no = pro ? db.settings.proPrefix + String(db.nextProNo).padStart(4, '0') : db.settings.prefix + String(db.nextNo).padStart(4, '0');
   const sub = 'px-2 pb-2 text-left text-[10px] font-bold uppercase tracking-[.12em] text-muted';
   // columns the client added or hid in Settings
@@ -4765,7 +4796,7 @@ function NewInvoicePage({
     className: "btn btn-gold mt-5 w-full !py-3.5 disabled:cursor-not-allowed disabled:opacity-40"
   }, pro ? 'Save proforma' : 'Save invoice'), !ready && /*#__PURE__*/React.createElement("p", {
     className: "mt-2 text-center text-xs text-white/60"
-  }, "Add a customer name and at least one priced line."))));
+  }, problem))));
 }
 
 /* ---------- collections / reminders ---------- */
@@ -7021,6 +7052,14 @@ function App({
   const [draft, setDraft] = useState(() => withLines(blankDraft(db.settings, db.items, db.jobs), db.items, db.jobs));
   const [share, setShare] = useState(null);
   const [notice, setNotice] = useState(false);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(false), 12000);
+    return () => clearTimeout(t);
+  }, [notice]); // never sits over the Save button for long
+  useEffect(() => {
+    if (page === 'new') setNotice(false);
+  }, [page]);
   const [toast, setToast] = useState('');
   const [online, setOnline] = useState(true),
     [syncErr, setSyncErr] = useState(false);
@@ -7770,7 +7809,7 @@ const inrShort = n => {
   if (v >= 1e3) return s + '₹' + (v / 1e3).toFixed(v >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k';
   return s + '₹' + Math.round(v);
 };
-const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+const num = v => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/[₹,%\s]/g, '')); return isFinite(n) ? n : 0; };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- invoices ---------- */
@@ -8103,12 +8142,20 @@ const TOKEN_KEY = 'mas-token';
 const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } };
 const setToken = t => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch (e) {} };
 
+const FIELD_NAMES = { rate:'Rate', qty:'Quantity', h:'Height', w:'Width', area:'Sq.ft', gst:'GST %', offer:'Offer %', advance:'Advance', discount:'Discount', customer:'Customer name', date:'Date', amount:'Amount', desc:'Description', phone:'Phone' };
 function errText(body, status) {
   const d = body && body.detail;
   if (typeof d === 'string') return d;
   if (Array.isArray(d) && d.length) {
-    const first = d[0], field = (first.loc || []).filter(x => x !== 'body').slice(-1)[0];
-    return `${field ? field + ': ' : ''}${first.msg || 'Invalid value'}`.replace('String should have at least 1 character', 'is required');
+    const first = d[0], loc = (first.loc || []).filter(x => x !== 'body'), field = loc.filter(x => typeof x === 'string').slice(-1)[0];
+    const li = loc.indexOf('lines'), line = li >= 0 && typeof loc[li + 1] === 'number' ? ` on line ${loc[li + 1] + 1}` : '';
+    const name = (FIELD_NAMES[field] || field || 'A value') + line;
+    const t = first.type || '', msg = String(first.msg || '').replace(/^Value error, /, '');
+    if (t.includes('parsing') || t.includes('type')) return `${name} must be a number.`;
+    if (t === 'greater_than_equal') return `${name} can't be negative.`;
+    if (t === 'less_than_equal' || t === 'less_than') return `${name} is too high.`;
+    if (t === 'string_too_short' || t === 'missing') return `${name} is required.`;
+    return `${name}: ${msg || 'Invalid value'}`;
   }
   return status >= 500 ? 'Server problem. Please try again in a moment.' : 'Request failed.';
 }
@@ -9082,7 +9129,11 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
   const removeLine = i => setDraft(d => ({ ...d, lines:d.lines.filter((_, idx) => idx !== i) }));
   const addLine = () => setDraft(d => ({ ...d, lines:[...d.lines, newLine(d.mode, db.items, db.jobs)] }));
   const c = calc({ ...draft, payments:draft.advance ? [{ amount:num(draft.advance) }] : [] });
-  const ready = draft.customer.trim() && c.subtotal > 0;
+  const adv = num(draft.advance);
+  const problem = !draft.customer.trim() ? 'Add a customer name.' : c.subtotal <= 0 ? 'Add at least one priced line.'
+    : draft.lines.some(l => calc({ ...draft, lines:[l] }).subtotal > 0 && !String(l.desc || '').trim()) ? 'Every priced line needs a description.'
+    : adv < 0 ? "Advance can't be negative." : adv > c.total + 0.01 ? 'Advance is more than the bill total.' : '';
+  const ready = !problem;
   const no = pro ? db.settings.proPrefix + String(db.nextProNo).padStart(4, '0') : db.settings.prefix + String(db.nextNo).padStart(4, '0');
   const sub = 'px-2 pb-2 text-left text-[10px] font-bold uppercase tracking-[.12em] text-muted';
   // columns the client added or hid in Settings
@@ -9183,7 +9234,7 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
             <div className="flex justify-between"><dt className="text-white/65">Balance after advance</dt><dd className="font-bold">{inr2(c.balance)}</dd></div>
           </dl>
           <button onClick={onSave} disabled={!ready} className="btn btn-gold mt-5 w-full !py-3.5 disabled:cursor-not-allowed disabled:opacity-40">{pro ? 'Save proforma' : 'Save invoice'}</button>
-          {!ready && <p className="mt-2 text-center text-xs text-white/60">Add a customer name and at least one priced line.</p>}
+          {!ready && <p className="mt-2 text-center text-xs text-white/60">{problem}</p>}
         </section>
       </div>
     </div>
@@ -9952,6 +10003,8 @@ function App({ boot, onLogout }) {
   const [draft, setDraft] = useState(() => withLines(blankDraft(db.settings, db.items, db.jobs), db.items, db.jobs));
   const [share, setShare] = useState(null);
   const [notice, setNotice] = useState(false);
+  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(false), 12000); return () => clearTimeout(t); }, [notice]); // never sits over the Save button for long
+  useEffect(() => { if (page === 'new') setNotice(false); }, [page]);
   const [toast, setToast] = useState('');
   const [online, setOnline] = useState(true), [syncErr, setSyncErr] = useState(false);
   const ver = useRef(boot.version), saving = useRef(false);

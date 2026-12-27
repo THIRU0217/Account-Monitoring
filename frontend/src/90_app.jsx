@@ -101,6 +101,8 @@ function App({ boot, onLogout }) {
   const [draft, setDraft] = useState(() => withLines(blankDraft(db.settings, db.items, db.jobs), db.items, db.jobs));
   const [share, setShare] = useState(null);
   const [notice, setNotice] = useState(false);
+  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(false), 12000); return () => clearTimeout(t); }, [notice]); // never sits over the Save button for long
+  useEffect(() => { if (page === 'new') setNotice(false); }, [page]);
   const [toast, setToast] = useState('');
   const [online, setOnline] = useState(true), [syncErr, setSyncErr] = useState(false);
   const ver = useRef(boot.version), saving = useRef(false);
