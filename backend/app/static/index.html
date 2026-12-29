@@ -6185,10 +6185,9 @@ function ExcelCard({
 const BUILTIN_INFO = {
   desc: ['Description', 'Always shown'],
   pdesc: ['Product description', 'Printed under the description on the bill', true],
-  hw: ['Height & width', 'Sq.ft bills only. Always shown there'],
-  size: ['Size', 'Item bills only', true],
-  qty: ['Qty', 'Always shown'],
-  area: ['Sq.ft', 'Calculated on sq.ft bills. A typed value on item bills', true],
+  hw: ['Height & width', 'Interior job work only. Always shown there'],
+  qty: ['Qty', 'Interior job work only'],
+  area: ['Sq.ft', 'Factory job work only. Always shown there'],
   rate: ['Rate', 'Always shown'],
   amount: ['Amount', 'Always shown']
 };
@@ -6212,6 +6211,7 @@ function TemplateCard({
     setF(view(settings));
   }, [saved]);
   const order = orderOf(f.cols, f.order),
+    shown = order.filter(id => id !== 'size'),
     byKey = Object.fromEntries(f.cols.map(c => [c.key, c]));
   const dirty = JSON.stringify({
     ...f,
@@ -6227,9 +6227,11 @@ function TemplateCard({
   }));
   const move = (i, d) => setF(x => {
     const n = [...orderOf(x.cols, x.order)],
-      j = i + d;
-    if (j < 0 || j >= n.length) return x;
-    [n[i], n[j]] = [n[j], n[i]];
+      vis = n.filter(id => id !== 'size');
+    if (i + d < 0 || i + d >= vis.length) return x;
+    const a = n.indexOf(vis[i]),
+      b = n.indexOf(vis[i + d]);
+    [n[a], n[b]] = [n[b], n[a]];
     return {
       ...x,
       order: n
@@ -6289,7 +6291,7 @@ function TemplateCard({
     className: "mb-2 text-xs font-bold uppercase tracking-wider text-muted"
   }, "Columns, left to right (", f.cols.length, " of 6 extra)"), /*#__PURE__*/React.createElement("ul", {
     className: "space-y-2"
-  }, order.map((id, i) => {
+  }, shown.map((id, i) => {
     const x = byKey[id],
       info = BUILTIN_INFO[id];
     return /*#__PURE__*/React.createElement("li", {
@@ -6355,7 +6357,7 @@ function TemplateCard({
     })), /*#__PURE__*/React.createElement("button", {
       type: "button",
       "aria-label": `Move ${id} down`,
-      disabled: i === order.length - 1,
+      disabled: i === shown.length - 1,
       onClick: () => move(i, 1),
       className: "btn btn-ghost !px-3 !py-1.5 disabled:opacity-30"
     }, /*#__PURE__*/React.createElement(Icon, {
@@ -9887,8 +9889,8 @@ function ExcelCard({ onImported }) {
 }
 
 const BUILTIN_INFO = {
-  desc:['Description', 'Always shown'], pdesc:['Product description', 'Printed under the description on the bill', true], hw:['Height & width', 'Sq.ft bills only. Always shown there'],
-  size:['Size', 'Item bills only', true], qty:['Qty', 'Always shown'], area:['Sq.ft', 'Calculated on sq.ft bills. A typed value on item bills', true], rate:['Rate', 'Always shown'], amount:['Amount', 'Always shown'],
+  desc:['Description', 'Always shown'], pdesc:['Product description', 'Printed under the description on the bill', true], hw:['Height & width', 'Interior job work only. Always shown there'],
+  qty:['Qty', 'Interior job work only'], area:['Sq.ft', 'Factory job work only. Always shown there'], rate:['Rate', 'Always shown'], amount:['Amount', 'Always shown'],
 };
 const newKey = () => 'c' + Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(16).padStart(2, '0')).join('');
 function TemplateCard({ settings, onSave }) {
@@ -9896,11 +9898,11 @@ function TemplateCard({ settings, onSave }) {
   const saved = JSON.stringify(view(settings));
   const [f, setF] = useState(view(settings)), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => { setF(view(settings)); }, [saved]);
-  const order = orderOf(f.cols, f.order), byKey = Object.fromEntries(f.cols.map(c => [c.key, c]));
+  const order = orderOf(f.cols, f.order), shown = order.filter(id => id !== 'size'), byKey = Object.fromEntries(f.cols.map(c => [c.key, c]));
   const dirty = JSON.stringify({ ...f, order }) !== saved;
   const onBill = f.cols.filter(c => c.onBill).length;
   const upd = (key, p) => setF(x => ({ ...x, cols:x.cols.map(c => c.key === key ? { ...c, ...p } : c) }));
-  const move = (i, d) => setF(x => { const n = [...orderOf(x.cols, x.order)], j = i + d; if (j < 0 || j >= n.length) return x; [n[i], n[j]] = [n[j], n[i]]; return { ...x, order:n }; });
+  const move = (i, d) => setF(x => { const n = [...orderOf(x.cols, x.order)], vis = n.filter(id => id !== 'size'); if (i + d < 0 || i + d >= vis.length) return x; const a = n.indexOf(vis[i]), b = n.indexOf(vis[i + d]); [n[a], n[b]] = [n[b], n[a]]; return { ...x, order:n }; });
   const toggle = k => setF(x => ({ ...x, hidden:x.hidden.includes(k) ? x.hidden.filter(h => h !== k) : [...x.hidden, k] }));
   const add = () => setF(x => { const key = newKey(), o = orderOf(x.cols, x.order); o.splice(o.indexOf('rate'), 0, key); return { ...x, cols:[...x.cols, { key, label:'', type:'text', onBill:x.cols.filter(c => c.onBill).length < 3 }], order:o }; });
   const remove = key => setF(x => ({ ...x, cols:x.cols.filter(c => c.key !== key), order:orderOf(x.cols, x.order).filter(k => k !== key) }));
@@ -9916,7 +9918,7 @@ function TemplateCard({ settings, onSave }) {
       <p className="mb-4 text-sm text-muted">Choose which columns the invoice has and in what order, add your own columns, set the payment modes and the terms printed on every bill. Bills already made keep the columns they were made with.</p>
       <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Columns, left to right ({f.cols.length} of 6 extra)</p>
       <ul className="space-y-2">
-        {order.map((id, i) => {
+        {shown.map((id, i) => {
           const x = byKey[id], info = BUILTIN_INFO[id];
           return (
             <li key={id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-sand/70 p-3">
@@ -9933,7 +9935,7 @@ function TemplateCard({ settings, onSave }) {
               </>}
               <span className="ml-auto flex items-center gap-1">
                 <button type="button" aria-label={`Move ${id} up`} disabled={i === 0} onClick={() => move(i, -1)} className="btn btn-ghost !px-3 !py-1.5 disabled:opacity-30"><Icon name="chevL" size={14} className="rotate-90" /></button>
-                <button type="button" aria-label={`Move ${id} down`} disabled={i === order.length - 1} onClick={() => move(i, 1)} className="btn btn-ghost !px-3 !py-1.5 disabled:opacity-30"><Icon name="chevR" size={14} className="rotate-90" /></button>
+                <button type="button" aria-label={`Move ${id} down`} disabled={i === shown.length - 1} onClick={() => move(i, 1)} className="btn btn-ghost !px-3 !py-1.5 disabled:opacity-30"><Icon name="chevR" size={14} className="rotate-90" /></button>
                 {x && <ConfirmButton onConfirm={() => remove(id)} label="Remove" className="btn btn-danger-ghost !px-3 !py-1.5" />}
               </span>
             </li>
