@@ -4845,7 +4845,7 @@ function NewInvoicePage({
     className: "flex justify-between"
   }, /*#__PURE__*/React.createElement("dt", {
     className: "text-white/65"
-  }, "Subtotal"), /*#__PURE__*/React.createElement("dd", null, inr2(c.subtotal))), /*#__PURE__*/React.createElement("div", {
+  }, "Subtotal"), /*#__PURE__*/React.createElement("dd", null, inr2(c.subtotal))), draft.mode !== 'interior' && /*#__PURE__*/React.createElement("div", {
     className: "flex justify-between"
   }, /*#__PURE__*/React.createElement("dt", {
     className: "text-white/65"
@@ -9430,7 +9430,7 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
           <h2 className="mb-4 text-lg font-bold">Summary</h2>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between"><dt className="text-white/65">Subtotal</dt><dd>{inr2(c.subtotal)}</dd></div>
-            <div className="flex justify-between"><dt className="text-white/65">Total sq.ft</dt><dd>{c.sqft.toFixed(2)}</dd></div>
+            {draft.mode !== 'interior' && <div className="flex justify-between"><dt className="text-white/65">Total sq.ft</dt><dd>{c.sqft.toFixed(2)}</dd></div>}
             <div className="flex justify-between"><dt className="text-white/65">Offer ({c.offer}%)</dt><dd>− {inr2(c.discount)}</dd></div>
             {!nong && <><div className="flex justify-between"><dt className="text-white/65">Taxable value</dt><dd>{inr2(c.taxable)}</dd></div>
             <div className="flex justify-between"><dt className="text-white/65">GST @ {c.rate}%</dt><dd>{inr2(c.gst)}</dd></div></>}
