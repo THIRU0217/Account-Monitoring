@@ -11,7 +11,7 @@ function RevenuePage({ db, year }) {
   const T = Math.max(1, tot.revenue);
   const split = (label, xs, tone) => ({ label, tone, n:xs.length, rev:sum(xs, x => x.c.taxable), sq:sum(xs, x => x.c.sqft), share:sum(xs, x => x.c.taxable) / T * 100 });
   const groups = [
-    split('A · Sq.ft job work', sales.filter(x => x.i.mode === 'sqft')), split('B · Item / rate', sales.filter(x => x.i.mode !== 'sqft')),
+    split('Factory job work', sales.filter(x => isFactory(x.i.mode))), split('Interior job work', sales.filter(x => !isFactory(x.i.mode))),
     split('GST bills', sales.filter(x => x.i.billType !== 'nongst')), split('Non-GST bills', sales.filter(x => x.i.billType === 'nongst')),
   ];
   const cell = 'td text-right tabular-nums';
@@ -136,8 +136,8 @@ function PricePage({ db, onSave }) {
   };
   return (
     <div className="space-y-6">
-      <PriceTable title="Job work price list (sq.ft)" hint="From your 17/09/26 sheet. Used for A · Sq.ft job work." list={items} unit="sq.ft" onChange={setItems} />
-      <PriceTable title="Item / fixed-rate jobs" hint="Used for B · Item / rate. Replace the sample values with your real rates." list={jobs} unit="job" onChange={setJobs} />
+      <PriceTable title="Factory job work rates (per sq.ft)" hint="Cutting work. Rate × Sq.ft." list={items} unit="sq.ft" onChange={setItems} />
+      <PriceTable title="Interior job work rates" hint="Rate × Height × Width × Qty. Leave Height and Width empty on the bill for a fixed price. Replace the sample values." list={jobs} unit="job" onChange={setJobs} />
       <section className="card flex flex-wrap items-center gap-3 text-sm text-muted">
         <button onClick={save} disabled={!dirty || busy} className="btn btn-primary disabled:opacity-40">{busy ? 'Saving…' : 'Save price list'}</button>
         {dirty && <button onClick={() => { setItems(db.items); setJobs(db.jobs); setMsg(''); }} className="btn btn-ghost">Discard changes</button>}
@@ -504,8 +504,36 @@ function ClearRangeCard({ fy, onDone, notify }) {
   );
 }
 
+function PartnersCard({ partners, onSave }) {
+  const [rows, setRows] = useState(partners), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { setRows(partners); }, [JSON.stringify(partners)]);
+  const total = Math.round(sum(rows, p => num(p.share)) * 100) / 100;
+  const dirty = JSON.stringify(rows) !== JSON.stringify(partners);
+  const set = (i, patch) => { setMsg(''); setRows(r => r.map((p, j) => j === i ? { ...p, ...patch } : p)); };
+  const save = async () => { setBusy(true); setMsg(''); try { await onSave({ partners:rows.map(p => ({ name:String(p.name).trim(), share:num(p.share) })) }, {}); setMsg('Partners saved.'); } catch (e) { setMsg(e.message); } setBusy(false); };
+  return (
+    <section className="card">
+      <h2 className="h-title mb-1">Partners</h2>
+      <p className="mb-4 text-sm text-muted">The dashboard splits net profit by these shares. Only the admin can see this.</p>
+      <div className="space-y-3">
+        {rows.map((p, i) => (
+          <div key={i} className="grid grid-cols-[1fr_7rem] gap-3">
+            <Field label={`Partner ${i + 1} name`}><input className="input" maxLength={60} value={p.name} onChange={e => set(i, { name:e.target.value })} /></Field>
+            <Field label="Share %"><input className="input" inputMode="decimal" value={p.share} onChange={e => set(i, { share:e.target.value })} /></Field>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button disabled={!dirty || busy || Math.abs(total - 100) > 0.01} onClick={save} className="btn btn-primary disabled:opacity-40">{busy ? 'Saving…' : 'Save partners'}</button>
+        <span className={`text-sm font-semibold ${Math.abs(total - 100) > 0.01 ? 'text-rose-600' : 'text-muted'}`}>Total {total}%</span>
+        {msg && <span role="status" className="text-sm font-semibold text-navy">{msg}</span>}
+      </div>
+    </section>
+  );
+}
+
 function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onImported, notify, go }) {
-  const { customColumns, hiddenColumns, columnOrder, paymentModes, terms, ...plain } = db.settings; // the columns card saves these itself
+  const { customColumns, hiddenColumns, columnOrder, paymentModes, terms, partners, ...plain } = db.settings; // the columns card saves these itself
   const base = { ...plain, nextNo:db.nextNo, nextProNo:db.nextProNo };
   const [form, setForm] = useState(base), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
   const changed = Object.keys(base).filter(k => String(form[k] ?? '') !== String(base[k] ?? ''));
@@ -553,6 +581,7 @@ function SettingsPage({ db, user, onSave, onSaveColumns, onClear, onRestore, onI
         </div>
       </section>
 
+      {partners && <PartnersCard partners={partners} onSave={onSave} />}
       <section className="card">
         <h2 className="h-title mb-4">Numbering, tax &amp; targets</h2>
         <div className="grid gap-4 md:grid-cols-3">

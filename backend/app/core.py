@@ -26,6 +26,7 @@ DEFAULT_SETTINGS = {
     "customColumns": [], "hiddenColumns": [], "columnOrder": [],
     "paymentModes": ["Cash", "GPay", "PhonePe", "UPI", "Net banking", "Cash on delivery", "Cheque", "Card"],
     "terms": TERMS,
+    "partners": [{"name": "A", "share": 33.34}, {"name": "B", "share": 33.33}, {"name": "C", "share": 33.33}],
 }
 DEFAULT_ITEMS = [("16/MM-8/4-2/MM EB", 50), ("2/MM ACRYLIC + PVC", 70), ("16/MM-COM-0.5/MM EB (CARCASE)", 35),
                  ("16/MM-COM-0.8/MM EB (CARCASE)", 40), ("BACK PLY -12/MM-9/MM-6/MM", 25), ("MICA PRESSING 2-SIDE", 540),
@@ -127,7 +128,7 @@ DASH_CHARTS = {
     "exp_by_cat": ["doughnut", "pie", "bar"], # where the expenses went, for the dashboard dates
     "top_customers": ["bar", "pie", "doughnut"],  # biggest customers by revenue, for the dashboard dates
 }
-DASH_SECTIONS = ("metrics", "quick", "target", "revexp", "targetchart", "mix", "pending", "recent")  # the sections that can be hidden
+DASH_SECTIONS = ("metrics", "quick", "target", "revexp", "targetchart", "mix", "pending", "recent", "partners")  # the sections that can be hidden
 MAX_DASH_CHARTS = 12
 
 
@@ -177,6 +178,24 @@ def clean_extra(extra, columns: list[dict]) -> dict:
     return out
 
 
+def clean_partners(value) -> list[dict]:
+    """Three partners and their share of net profit, in percent. The shares must add up to 100."""
+    if not isinstance(value, list) or len(value) != 3:
+        raise ColumnError("Enter all three partners.")
+    out = []
+    for p in value:
+        name = str((p or {}).get("name", "")).strip()[:60]
+        share = f((p or {}).get("share"))
+        if not name:
+            raise ColumnError("Every partner needs a name.")
+        if not 0 <= share <= 100:
+            raise ColumnError("A share must be between 0 and 100%.")
+        out.append({"name": name, "share": round(share, 2)})
+    if abs(sum(p["share"] for p in out) - 100) > 0.01:
+        raise ColumnError("The three shares must add up to 100%.")
+    return out
+
+
 def layout_of(settings: dict) -> dict:
     return {"cols": settings.get("customColumns") or [], "hidden": settings.get("hiddenColumns") or [], "order": settings.get("columnOrder") or []}
 
@@ -202,8 +221,11 @@ def f(v) -> float:
 
 # ---------- invoice maths (same rules as the UI) ----------
 def line_amount(line: dict, mode: str) -> float:
-    if mode == "sqft":
-        return f(line.get("h")) * f(line.get("w")) * f(line.get("qty")) * f(line.get("rate"))
+    h, w = f(line.get("h")), f(line.get("w"))
+    if mode == "factory":  # cutting work: priced on the sq.ft typed in
+        return f(line.get("area")) * f(line.get("rate"))
+    if mode == "sqft" or (mode == "interior" and (h or w)):
+        return h * w * f(line.get("qty")) * f(line.get("rate"))
     return f(line.get("qty")) * f(line.get("rate"))
 
 

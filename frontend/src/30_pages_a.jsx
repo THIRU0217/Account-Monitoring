@@ -84,8 +84,9 @@ function TargetCard({ db, range, stats, eff, sug, go }) {
 const DASH_SECTIONS = [
   ['metrics', 'Key figures', 'Revenue, collected, outstanding and net profit'], ['quick', 'Quick totals', 'Invoice count, sq.ft billed, average invoice, open proformas'],
   ['target', 'Target progress', 'The ring for the chosen dates'], ['revexp', 'Revenue vs expenses chart', 'Month by month'],
-  ['targetchart', 'Revenue vs target chart', 'Month by month'], ['mix', 'Revenue by billing type', 'Sq.ft job work and item billing'],
+  ['targetchart', 'Revenue vs target chart', 'Month by month'], ['mix', 'Revenue by billing type', 'Factory and interior job work'],
   ['pending', 'Pending payments', 'Bills still to be paid'], ['recent', 'Recent invoices', 'The latest bills'],
+  ['partners', 'Partner profit share', 'Net profit split between the three partners (admin only)'],
 ];
 const STYLE_NAMES = { bar:'Bar', line:'Line', pie:'Pie', doughnut:'Donut' };
 const DASH_CHARTS = {
@@ -199,6 +200,34 @@ function CustomizeModal({ layout, onSave, onClose }) {
   );
 }
 
+function PartnerShare({ partners, profit, revenue, go }) {
+  // the last partner takes the rounding, so the three amounts always add up to the net profit
+  const total = Math.round(profit * 100) / 100;
+  let used = 0;
+  const rows = partners.map((p, i) => {
+    const amount = i === partners.length - 1 ? Math.round((total - used) * 100) / 100 : Math.round(total * p.share) / 100;
+    used += amount;
+    return { ...p, amount, margin:revenue ? Math.round(amount / revenue * 1000) / 10 : 0 };
+  });
+  return (
+    <section className="card" aria-labelledby="ps-h">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div><h2 id="ps-h" className="h-title">Partner profit share</h2><p className="text-sm text-muted">{profit < 0 ? 'Loss' : 'Net profit'} of <b className={profit < 0 ? 'text-rose-600' : 'text-navy'}>{inr2(total)}</b> for the period above</p></div>
+        <button onClick={() => go('settings')} className="text-sm font-semibold text-gold-dark hover:underline">Edit partners</button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {rows.map((p, i) => (
+          <div key={i} className="rounded-2xl border border-line p-4">
+            <div className="flex items-center justify-between gap-2"><span className="min-w-0 truncate font-bold text-navy">{p.name}</span><Tag tone="navy">{p.share}%</Tag></div>
+            <div className={`mt-2 text-2xl font-extrabold tabular-nums ${p.amount < 0 ? 'text-rose-600' : 'text-navy'}`}>{inr2(p.amount)}</div>
+            <div className="mt-0.5 text-xs text-muted">{p.margin}% of revenue</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice, layout, onSaveLayout }) {
   const fy = db.settings.fyStart;
   const [customize, setCustomize] = useState(false);
@@ -210,13 +239,13 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice, lay
   const series = useMemo(() => monthlySeries(db, year), [db, year]);
   const pending = useMemo(() => pendingList(db).slice(0, 6), [db]);
   const recent = useMemo(() => [...db.invoices].sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no))).slice(0, 6), [db]);
-  const sqftRev = sum(stats.inv.filter(x => x.inv.mode === 'sqft'), x => x.c.taxable);
-  const itemRev = stats.revenue - sqftRev;
+  const sqftRev = sum(stats.inv.filter(x => isFactory(x.inv.mode)), x => x.c.taxable); // factory bills
+  const itemRev = stats.revenue - sqftRev; // interior bills
   const rate = stats.billed ? Math.round(stats.collected / stats.billed * 100) : 0;
   const margin = stats.revenue ? Math.round(stats.profit / stats.revenue * 100) : 0;
   const mixConfig = {
     type:'doughnut',
-    data:{ labels:['Sq.ft job work', 'Item / rate'], datasets:[{ data:[Math.round(sqftRev), Math.round(itemRev)], backgroundColor:[COLORS.navy, COLORS.gold], borderWidth:0, hoverOffset:6 }] },
+    data:{ labels:['Factory job work', 'Interior job work'], datasets:[{ data:[Math.round(sqftRev), Math.round(itemRev)], backgroundColor:[COLORS.navy, COLORS.gold], borderWidth:0, hoverOffset:6 }] },
     options:{ responsive:true, maintainAspectRatio:false, cutout:'68%', plugins:{ legend:{ position:'bottom' }, tooltip:{ callbacks:{ label:c => ` ${c.label}: ${inr(c.parsed)}` } } } },
   };
 
@@ -235,13 +264,15 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice, lay
       </div>}
 
       {show('quick') && <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        {[['Invoices', stats.count, 'file', 'GST ' + inr(stats.gst) + ' collected'], ['Sq.ft billed', stats.sqft.toFixed(0), 'tag', 'Job work area'], ['Average invoice', inr(stats.avg), 'trend', 'Ex-GST'], ['Proforma open', stats.proCount, 'receipt', inr(stats.proValue) + ' · not in revenue']].map(([l, v, ic, sub]) => (
+        {[['Invoices', stats.count, 'file', 'GST ' + inr(stats.gst) + ' billed'], ['Sq.ft billed', stats.sqft.toFixed(0), 'tag', 'Job work area'], ['Average invoice', inr(stats.avg), 'trend', 'Ex-GST'], ['Proforma open', stats.proCount, 'receipt', inr(stats.proValue) + ' · not in revenue']].map(([l, v, ic, sub]) => (
           <div key={l} className="flex items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-mist text-navy"><Icon name={ic} size={17} /></span>
             <div className="min-w-0"><div className="truncate text-[11px] font-bold uppercase tracking-wider text-muted">{l}</div><div className="font-extrabold text-navy">{v}</div><div className="truncate text-[11px] text-muted">{sub}</div></div>
           </div>
         ))}
       </div>}
+
+      {show('partners') && db.settings.partners && <PartnerShare partners={db.settings.partners} profit={stats.profit} revenue={stats.revenue} go={go} />}
 
       {(show('target') || show('revexp')) && <div className={`grid gap-5 ${show('target') && show('revexp') ? 'xl:grid-cols-3' : ''}`}>
         {show('target') && <TargetCard db={db} range={range} stats={stats} eff={eff} sug={sug} go={go} />}
@@ -259,10 +290,10 @@ function DashboardPage({ db, range, setRange, openInv, go, onRemind, notice, lay
         </section>}
         {show('mix') && <section className="card" aria-labelledby="mix-h">
           <h2 id="mix-h" className="h-title mb-3">Revenue by billing type</h2>
-          {stats.revenue > 0 ? <ChartCanvas config={mixConfig} height={210} label="Revenue split between sq.ft job work and item billing" /> : <p className="py-10 text-center text-sm text-muted">No sales in this period.</p>}
+          {stats.revenue > 0 ? <ChartCanvas config={mixConfig} height={210} label="Revenue split between factory and interior job work" /> : <p className="py-10 text-center text-sm text-muted">No sales in this period.</p>}
           <div className="mt-3 space-y-1.5 text-sm">
-            <div className="flex justify-between"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-navy" />Sq.ft job work</span><b>{inr(sqftRev)}</b></div>
-            <div className="flex justify-between"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-gold" />Item / rate</span><b>{inr(itemRev)}</b></div>
+            <div className="flex justify-between"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-navy" />Factory job work</span><b>{inr(sqftRev)}</b></div>
+            <div className="flex justify-between"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-gold" />Interior job work</span><b>{inr(itemRev)}</b></div>
           </div>
         </section>}
       </div>}

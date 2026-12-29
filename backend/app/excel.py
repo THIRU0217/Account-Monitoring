@@ -32,13 +32,13 @@ INVOICE_COLS = [
     ("Phone", "phone", "text", 15, False, "WhatsApp number."),
     ("Address", "address", "text", 28, False, ""),
     ("GSTIN", "gstin", "text", 18, False, ""),
-    ("Mode", "mode", "text", 8, False, "sqft or item. Blank: sqft when Height and Width are filled."),
+    ("Mode", "mode", "text", 8, False, "factory or interior. Blank: interior when Height and Width are filled, factory when Sq.ft is filled without Qty."),
     ("Description", "desc", "text", 34, False, "Material or job."),
     ("Particulars", "pdesc", "text", 20, False, "Colour, finish and so on."),
     ("Size", "size", "text", 10, False, "Free text, for item mode."),
-    ("Height (ft)", "h", "num", 11, False, "Needed for sqft mode."),
-    ("Width (ft)", "w", "num", 11, False, "Needed for sqft mode."),
-    ("Sq.ft", "area", "num", 9, False, "Item mode only: total sq.ft of the line, shown on the bill."),
+    ("Height (ft)", "h", "num", 11, False, "Interior job work (leave blank for a fixed price)."),
+    ("Width (ft)", "w", "num", 11, False, "Interior job work (leave blank for a fixed price)."),
+    ("Sq.ft", "area", "num", 9, False, "Factory job work: the sq.ft of the line, priced at Rate."),
     ("Qty", "qty", "num", 8, True, "Quantity."),
     ("Rate", "rate", "num", 10, True, "Rate per sq.ft, or per piece / job."),
     ("GST %", "gst", "num", 8, False, "Example: 18. Blank with Bill Type gst: your default GST."),
@@ -76,7 +76,7 @@ def sheets_for(custom: list[dict]) -> dict:
     return {**SHEETS, "Invoices": INVOICE_COLS + extra}
 
 
-CHOICES = {"docType": ["invoice", "proforma"], "billType": ["gst", "nongst"], "mode": ["sqft", "item"],
+CHOICES = {"docType": ["invoice", "proforma"], "billType": ["gst", "nongst"], "mode": ["factory", "interior", "sqft", "item"],
            "cat": CATEGORIES, "kind": ["item", "job"]}
 
 NAVY, GOLD = "1B2B4B", "C9A96E"
@@ -192,7 +192,7 @@ def export_workbook(db: Session) -> bytes:
         pay_rows += [{"no": i.no, "date": p.date, "amount": f(p.amount), "mode": p.mode, "ref": p.ref, "by": p.created_by} for p in i.payments]
         t = invoice_totals(i)
         summary.append({"no": i.no, "date": i.date, "customer": i.customer, "docType": i.doc_type,
-                        "sqft": round(sum(f(l.get("h")) * f(l.get("w")) * f(l.get("qty")) if i.mode == "sqft" else f(l.get("area")) for l in i.lines), 2),
+                        "sqft": round(sum(f(l.get("h")) * f(l.get("w")) * f(l.get("qty")) if i.mode == "sqft" else 0 if i.mode == "interior" else f(l.get("area")) for l in i.lines), 2),
                         "subtotal": round(t["subtotal"], 2), "offer": _offer(i), "discount": f(i.discount),
                         "gstAmount": round(t["total"] - t["taxable"], 2), "total": round(t["total"], 2),
                         "paid": round(t["paid"], 2), "balance": round(t["balance"], 2)})
@@ -347,7 +347,7 @@ def _invoice(rows: list[tuple[int, dict]], settings: dict, user: User) -> Invoic
     if not first["date"]:
         raise _Bad(f"row {first_row}: Date is blank")
 
-    mode = _choice(first, "mode", "sqft" if first["h"] and first["w"] else "item")
+    mode = _choice(first, "mode", "interior" if first["h"] and first["w"] else "factory" if first["area"] and not first["qty"] else "item")
     lines = []
     for r, row in rows:
         line = {k: row[k] for k in ("desc", "pdesc", "size")} | {k: row[k] or 0 for k in ("h", "w", "qty", "rate", "area")}
@@ -358,7 +358,7 @@ def _invoice(rows: list[tuple[int, dict]], settings: dict, user: User) -> Invoic
         if extra:
             line["extra"] = extra
         if line_amount(line, mode) <= 0:
-            need = "Height, Width, Qty and Rate" if mode == "sqft" else "Qty and Rate"
+            need = {"sqft": "Height, Width, Qty and Rate", "factory": "Sq.ft and Rate", "interior": "Qty and Rate (and both Height and Width, or neither)"}.get(mode, "Qty and Rate")
             raise _Bad(f"row {r}: {need} must be above 0")
         lines.append(line)
 

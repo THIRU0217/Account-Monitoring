@@ -62,7 +62,7 @@ class LineIn(BaseModel):
 class InvoiceIn(BaseModel):
     docType: Literal["invoice", "proforma"] = "invoice"
     billType: Literal["gst", "nongst"] = "gst"
-    mode: Literal["sqft", "item"] = "sqft"
+    mode: Literal["factory", "interior", "sqft", "item"] = "sqft"  # the screen always sends factory or interior
     date: dt.date | None = None
     customer: str = Field(min_length=1, max_length=200)
     address: str = ""
@@ -144,7 +144,7 @@ def bootstrap(db: Session = Depends(get_db), user: User = Depends(current_user))
     return {
         "version": counter_value(db, "version"),
         "user": ser_user(user),
-        "settings": get_settings(db),
+        "settings": {k: v for k, v in get_settings(db).items() if k != "partners" or user.role == "admin"},  # profit shares are for the admin only
         "invoices": [ser_invoice(i) for i in invs],
         "expenses": [ser_expense(e) for e in db.execute(select(Expense).order_by(Expense.date.desc(), Expense.id.desc())).scalars()],
         "targets": [ser_target(t) for t in db.execute(select(Target).order_by(Target.start)).scalars()],
@@ -172,6 +172,11 @@ def _new_no(db: Session, counter: str, prefix: str) -> str:
 def create_invoice(body: InvoiceIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     lines = [l.model_dump() for l in body.lines]
     mode = body.mode
+    for n, l in enumerate(lines, 1):  # never drop a half-filled line without saying so
+        if mode == "factory" and l["rate"] > 0 and l["desc"].strip() and l["area"] <= 0:
+            raise HTTPException(400, f"Line {n} needs the Sq.ft.")
+        if mode == "interior" and bool(l["h"]) != bool(l["w"]):
+            raise HTTPException(400, f"Line {n} needs both Height and Width.")
     lines = [l for l in lines if core.line_amount(l, mode) > 0]
     if not lines:
         raise HTTPException(400, "Add at least one line with an amount.")
@@ -373,6 +378,8 @@ def patch_settings(patch: dict, db: Session = Depends(get_db), admin: User = Dep
     clean = {k: v for k, v in patch.items() if k in SETTING_KEYS}
     try:
         clean.update(clean_template(clean, get_settings(db)))
+        if "partners" in clean:
+            clean["partners"] = core.clean_partners(clean["partners"])
     except ColumnError as e:
         raise HTTPException(400, str(e))
     if "logo" in clean and clean["logo"] and (not isinstance(clean["logo"], str) or len(clean["logo"]) > 600_000):
@@ -447,7 +454,7 @@ def restore(body: RestoreIn, db: Session = Depends(get_db), admin: User = Depend
             inv = Invoice(no=no, doc_type="proforma" if r.get("docType") == "proforma" else "invoice",
                           bill_type="nongst" if (r.get("billType") == "nongst" or f(r.get("gst")) == 0) else "gst",
                           date=_d(r["date"]), customer=str(r.get("customer", "")).strip() or "Customer", address=str(r.get("address", "")),
-                          phone=str(r.get("phone", "")), gstin=str(r.get("gstin", "")), mode="item" if r.get("mode") == "item" else "sqft",
+                          phone=str(r.get("phone", "")), gstin=str(r.get("gstin", "")), mode=r.get("mode") if r.get("mode") in ("factory", "interior", "item") else "sqft",
                           gst=f(r.get("gst")), discount=f(r.get("discount")), lines=r.get("lines") or [],
                           proforma_no=r.get("proformaNo"), proforma_date=_d(r["proformaDate"]) if r.get("proformaDate") else None, created_by=_by(r.get("createdBy"), admin),
                           layout=r.get("layout") if isinstance(r.get("layout"), dict) else None)
@@ -472,6 +479,11 @@ def restore(body: RestoreIn, db: Session = Depends(get_db), admin: User = Depend
         if body.settings:
             row = db.get(AppSetting, 1)
             wanted = {k: v for k, v in body.settings.items() if k in SETTING_KEYS}
+            if "partners" in wanted:
+                try:
+                    wanted["partners"] = core.clean_partners(wanted["partners"])
+                except ColumnError:
+                    wanted.pop("partners")
             for k in ("customColumns", "hiddenColumns", "columnOrder", "paymentModes", "terms"):  # a damaged template setting in a backup is skipped
                 try:
                     wanted.update(clean_template({k: wanted[k]} if k in wanted else {}, {**get_settings(db), **{x: wanted[x] for x in ("customColumns", "hiddenColumns", "columnOrder") if x in wanted}}))

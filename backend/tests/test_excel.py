@@ -48,7 +48,7 @@ def test_import_preview_import_and_repeat(client, admin):
     assert r["ok"] and r["added"] == want, r
     d = data(client, admin)
     inv = next(i for i in d["invoices"] if i["no"] == "OLD/24-25/7")
-    assert inv["date"] == "2025-04-15" and len(inv["lines"]) == 2 and inv["gst"] == 18 and inv["mode"] == "sqft"
+    assert inv["date"] == "2025-04-15" and len(inv["lines"]) == 2 and inv["gst"] == 18 and inv["mode"] == "interior"
     assert d["nextNo"] == 901
     assert any(e["cat"] == "Materials – plywood / laminate" and e["amount"] == 5000 for e in d["expenses"])
 

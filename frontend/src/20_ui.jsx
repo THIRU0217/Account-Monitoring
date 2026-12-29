@@ -120,6 +120,7 @@ function setupChart() {
   Chart.defaults.color = '#5A6070';
   Chart.defaults.plugins.legend.labels.usePointStyle = true;
   Chart.defaults.plugins.legend.labels.boxWidth = 8;
+  Chart.defaults.plugins.legend.labels.boxHeight = 8;
   Chart.defaults.plugins.legend.labels.padding = 18;
   Chart.defaults.plugins.tooltip.backgroundColor = '#111B2E';
   Chart.defaults.plugins.tooltip.padding = 10;

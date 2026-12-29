@@ -9,7 +9,7 @@ const NAV = [
 ];
 const TITLES = {
   dashboard:['Dashboard', 'Revenue, collections and targets at a glance'], targets:['Targets', 'Set by the admin · week, month, quarter, year or custom dates'],
-  invoices:['Invoices', 'Search, filter and share every bill'], new:['New invoice', 'Sq.ft job work or item / rate billing'],
+  invoices:['Invoices', 'Search, filter and share every bill'], new:['New invoice', 'Factory job work or interior job work'],
   collections:['Collections', 'Chase pending payments on WhatsApp'], revenue:['Revenue analysis', 'Month-wise performance'],
   expenses:['Expenses', 'Record and review business costs'], price:['Price list', 'Rates used when you create invoices'], settings:['Settings', 'Business details, numbering, team, messages and backup'], team:['Team activity', 'What each person did and the results of their work'],
 };

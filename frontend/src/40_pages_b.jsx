@@ -72,7 +72,7 @@ function ShareModal({ inv, kind, saved, settings, onClose, onPatch, onLog, onVie
 
 /* ---------- invoice detail drawer ---------- */
 function InvoiceDrawer({ inv, settings, onClose, onPay, onVoid, onDelete, onConvert, onShare, onRemind, onPatch, canDelete }) {
-  const c = calc(inv), sq = inv.mode === 'sqft';
+  const c = calc(inv), sq = inv.mode === 'sqft', fac = inv.mode === 'factory', inter = inv.mode === 'interior';
   const [amt, setAmt] = useState(''), [mode, setMode] = useState(''), [ref, setRef] = useState('');
   const [phone, setPhone] = useState(inv.phone || '');
   useEffect(() => { setPhone(inv.phone || ''); setAmt(''); setMode(''); setRef(''); }, [inv.no]);
@@ -122,7 +122,7 @@ function InvoiceDrawer({ inv, settings, onClose, onPay, onVoid, onDelete, onConv
                   <span className="block font-semibold text-navy">{l.desc}</span>
                   {l.pdesc && <span className="block text-xs text-muted">{l.pdesc}</span>}
                   {((inv.layout || {}).cols || []).filter(x => (l.extra || {})[x.key]).map(x => <span key={x.key} className="mr-3 text-xs text-muted">{x.label}: <b className="font-semibold text-navy">{l.extra[x.key]}</b></span>)}
-                  <span className="text-xs text-muted">{sq ? `${l.qty} pcs · H ${l.h} × W ${l.w} ft = ${l.sqft.toFixed(2)} sq.ft × ${inr2(l.rate)}` : `${l.qty} × ${inr2(l.rate)}${l.size ? ' · ' + l.size : ''}${l.sqft ? ` · ${l.sqft.toFixed(2)} sq.ft` : ''}`}</span>
+                  <span className="text-xs text-muted">{fac ? `${l.sqft.toFixed(2)} sq.ft × ${inr2(l.rate)}` : inter ? `${l.qty} pcs${num(l.h) ? ` · H ${l.h} × W ${l.w} ft` : ''} × ${inr2(l.rate)}` : sq ? `${l.qty} pcs · H ${l.h} × W ${l.w} ft = ${l.sqft.toFixed(2)} sq.ft × ${inr2(l.rate)}` : `${l.qty} × ${inr2(l.rate)}${l.size ? ' · ' + l.size : ''}${l.sqft ? ` · ${l.sqft.toFixed(2)} sq.ft` : ''}`}</span>
                 </span>
                 <span className="font-bold text-navy">{inr2(l.amount)}</span>
               </li>
@@ -229,7 +229,7 @@ function InvoicesPage({ db, selNo, setSelNo, onNew, drawerProps }) {
                     <td className="td font-medium">{inv.customer}</td>
                     <td className="td">{isPro(inv) ? <Tag tone="amber">Proforma</Tag> : <span className="text-xs text-muted">Invoice</span>}</td>
                     <td className="td"><Tag tone={inv.billType === 'nongst' ? 'slate' : 'teal'}>{inv.billType === 'nongst' ? 'Non-GST' : 'GST'}</Tag></td>
-                    <td className="td text-muted">{inv.mode === 'sqft' ? 'Sq.ft job work' : 'Item bill'}</td>
+                    <td className="td text-muted">{MODE_LABEL[inv.mode] || 'Item bill'}</td>
                     <td className="td text-right font-semibold">{inr(c.total)}</td>
                     <td className={`td text-right ${c.balance > 0.5 ? 'font-semibold text-rose-600' : 'text-muted'}`}>{inr(c.balance)}</td>
                     <td className="td"><Pill status={c.status} /></td>
@@ -249,8 +249,8 @@ function InvoicesPage({ db, selNo, setSelNo, onNew, drawerProps }) {
 
 /* ---------- new invoice ---------- */
 function NewInvoicePage({ db, draft, setDraft, onSave }) {
-  const sq = draft.mode === 'sqft', nong = draft.billType === 'nongst', pro = draft.docType === 'proforma';
-  const list = sq ? db.items : db.jobs;
+  const fac = draft.mode === 'factory', sq = hasHW(draft.mode), nong = draft.billType === 'nongst', pro = draft.docType === 'proforma';
+  const list = fac ? db.items : db.jobs;
   const setMode = m => setDraft(d => ({ ...d, mode:m, lines:[newLine(m, db.items, db.jobs)] }));
   const setLine = (i, patch) => setDraft(d => ({ ...d, lines:d.lines.map((l, idx) => idx === i ? { ...l, ...patch } : l) }));
   const setDesc = (i, name) => {
@@ -261,7 +261,9 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
   const addLine = () => setDraft(d => ({ ...d, lines:[...d.lines, newLine(d.mode, db.items, db.jobs)] }));
   const c = calc({ ...draft, payments:draft.advance ? [{ amount:num(draft.advance) }] : [] });
   const adv = num(draft.advance);
-  const problem = !draft.customer.trim() ? 'Add a customer name.' : c.subtotal <= 0 ? 'Add at least one priced line.'
+  const half = draft.lines.some(l => fac ? num(l.rate) > 0 && String(l.desc || '').trim() && !num(l.area) && draft.lines.length > 1 : draft.mode === 'interior' && !num(l.h) !== !num(l.w));
+  const problem = !draft.customer.trim() ? 'Add a customer name.' : half ? (fac ? 'A line is missing its Sq.ft.' : 'A line needs both Height and Width.')
+    : c.subtotal <= 0 ? (fac ? 'Enter the Sq.ft and rate.' : 'Add at least one priced line.')
     : draft.lines.some(l => calc({ ...draft, lines:[l] }).subtotal > 0 && !String(l.desc || '').trim()) ? 'Every priced line needs a description.'
     : adv < 0 ? "Advance can't be negative." : adv > c.total + 0.01 ? 'Advance is more than the bill total.' : '';
   const ready = !problem;
@@ -269,11 +271,11 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
   const sub = 'px-2 pb-2 text-left text-[10px] font-bold uppercase tracking-[.12em] text-muted';
   // columns the client added or hid in Settings
   const hid = db.settings.hiddenColumns || [], xc = db.settings.customColumns || [];
-  const showP = !hid.includes('pdesc'), showSize = !sq && !hid.includes('size'), showArea = !sq && !hid.includes('area');
+  const showP = !hid.includes('pdesc'), showSize = draft.mode === 'item' && !hid.includes('size');
   // the order the admin chose in Settings; columns that do not apply to this bill type are left out
   const xmap = Object.fromEntries(xc.map(x => [x.key, x]));
-  const seq = orderOf(xc, db.settings.columnOrder).filter(id => id === 'hw' ? sq : id === 'size' ? showSize : id === 'pdesc' ? showP : id === 'area' ? sq || showArea : true);
-  const heads = { desc:['Description', 'min-w-[210px]'], pdesc:['Product description', 'min-w-[190px]'], size:['Size', 'w-36'], qty:['Qty', 'w-20'], area:['Sq.ft', sq ? 'w-20 text-right' : 'w-24'], rate:['Rate ₹', 'w-28'], amount:['Amount', 'w-32 text-right'] };
+  const seq = orderOf(xc, db.settings.columnOrder).filter(id => id === 'hw' ? sq : id === 'size' ? showSize : id === 'pdesc' ? showP : id === 'area' ? fac : id === 'qty' ? !fac : true);
+  const heads = { desc:['Description', 'min-w-[210px]'], pdesc:['Product description', 'min-w-[190px]'], size:['Size', 'w-36'], qty:['Qty', 'w-20'], area:['Sq.ft', 'w-28'], rate:['Rate ₹', 'w-28'], amount:['Amount', 'w-32 text-right'] };
   const td = 'px-2 py-2.5';
   const cell = (id, l, i) => {
     if (xmap[id]) { const x = xmap[id]; return <td key={id} className={td}><input aria-label={`${x.label} line ${i + 1}`} inputMode={x.type === 'number' ? 'decimal' : undefined} maxLength={200} className={'input' + (x.type === 'number' ? ' text-right' : '')} value={(l.extra || {})[x.key] ?? ''} onChange={e => setExtra(i, x.key, e.target.value)} /></td>; }
@@ -284,8 +286,7 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
                          <td key="w" className={td}><input aria-label={`Width line ${i + 1}`} inputMode="decimal" className="input" value={l.w} onChange={e => setLine(i, { w:e.target.value })} /></td>];
       case 'size': return <td key={id} className={td}><input aria-label={`Size line ${i + 1}`} className="input" value={l.size || ''} onChange={e => setLine(i, { size:e.target.value })} placeholder="e.g. 6 × 4 ft" /></td>;
       case 'qty': return <td key={id} className={td}><input aria-label={`Quantity line ${i + 1}`} inputMode="numeric" className="input" value={l.qty} onChange={e => setLine(i, { qty:e.target.value })} /></td>;
-      case 'area': return sq ? <td key={id} className={td + ' text-right tabular-nums text-muted'}>{l.sqft.toFixed(2)}</td>
-        : <td key={id} className={td}><input aria-label={`Sq.ft line ${i + 1}`} inputMode="decimal" className="input" value={l.area ?? ''} onChange={e => setLine(i, { area:e.target.value.replace(/[^\d.]/g, '') })} /></td>;
+      case 'area': return <td key={id} className={td}><input aria-label={`Sq.ft line ${i + 1}`} inputMode="decimal" className="input" value={l.area ?? ''} onChange={e => setLine(i, { area:e.target.value.replace(/[^\d.]/g, '') })} /></td>;
       case 'rate': return <td key={id} className={td}><input aria-label={`Rate line ${i + 1}`} inputMode="decimal" className="input" value={l.rate} onChange={e => setLine(i, { rate:e.target.value })} /></td>;
       default: return <td key={id} className={td + ' text-right font-bold tabular-nums text-navy'}>{inr2(l.amount)}</td>;
     }
@@ -298,12 +299,12 @@ function NewInvoicePage({ db, draft, setDraft, onSave }) {
         <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
           <div><span className="label">Document</span><Seg label="Document type" value={draft.docType} onChange={v => setDraft(d => ({ ...d, docType:v }))} options={[{ v:'invoice', label:'Tax invoice' }, { v:'proforma', label:'Proforma invoice' }]} /></div>
           <div><span className="label">Billing</span><Seg label="Bill type" value={draft.billType} onChange={v => setDraft(d => ({ ...d, billType:v }))} options={[{ v:'gst', label:'GST bill' }, { v:'nongst', label:'Non-GST bill' }]} /></div>
-          <div><span className="label">Measure by</span><Seg label="Billing mode" value={draft.mode} onChange={setMode} options={[{ v:'sqft', label:'A · Sq.ft job work' }, { v:'item', label:'B · Item / rate' }]} /></div>
+          <div><span className="label">Job type</span><Seg label="Job type" value={draft.mode} onChange={setMode} options={[{ v:'factory', label:'Factory job work' }, { v:'interior', label:'Interior job work' }]} /></div>
         </div>
         <p className="mt-3 text-xs text-muted">
           {pro ? 'Proforma: a quotation-style bill. It is not counted as revenue until you convert it to a tax invoice. ' : ''}
           {nong ? 'Non-GST bill: simple bill with no GST added. ' : 'GST bill: tax invoice with GST added. '}
-          {sq ? 'Height × width (ft) × qty, rate from the price list.' : 'Qty × rate for each piece or job.'}
+          {fac ? 'Sq.ft × rate for cutting work, rate from the price list.' : 'Height × width (ft) × qty × rate. Leave height and width empty for a fixed price.'}
         </p>
         <div className="mt-5 grid gap-4 md:grid-cols-3">
           <Field label="Customer"><input className="input" value={draft.customer} onChange={e => setDraft(d => ({ ...d, customer:e.target.value }))} placeholder="Customer or firm name" /></Field>

@@ -164,3 +164,28 @@ def test_bad_input_is_refused(client, admin):
         r = client.post("/api/invoices", json=b, headers=admin)
         assert r.status_code in (400, 422), (b, r.status_code)
     assert client.post("/api/invoices", json=_inv(advance=100), headers=admin).status_code == 201  # advance equal to total is fine
+
+
+def test_factory_and_interior_bills(client, admin, staff):
+    fac = client.post("/api/invoices", headers=staff, json={"customer": "F", "mode": "factory", "billType": "nongst", "lines": [{"desc": "Cut", "area": 100, "rate": 50, "qty": 7}]})
+    assert fac.status_code == 201 and fac.json()["mode"] == "factory", fac.text
+    pay = client.post(f"/api/invoices/{fac.json()['no']}/payments", json={"amount": 9999}, headers=staff)
+    assert pay.status_code != 200 or sum(p["amount"] for p in pay.json()["payments"]) <= 5000  # priced on sq.ft, qty ignored
+    ok = client.post("/api/invoices", headers=admin, json={"customer": "I", "mode": "interior", "billType": "nongst", "advance": 2400,
+                     "lines": [{"desc": "Wardrobe", "h": 2, "w": 3, "qty": 2, "rate": 200}]})
+    assert ok.status_code == 201, ok.text  # 2 x 3 x 2 x 200 = 2400, so the advance equals the total
+    fixed = client.post("/api/invoices", headers=admin, json={"customer": "I", "mode": "interior", "billType": "nongst", "advance": 3000, "lines": [{"desc": "Transport", "qty": 1, "rate": 3000}]})
+    assert fixed.status_code == 201, fixed.text
+    for mode, line in [("interior", {"desc": "x", "h": 2, "qty": 1, "rate": 5}), ("factory", {"desc": "x", "rate": 5})]:
+        r = client.post("/api/invoices", headers=admin, json={"customer": "B", "mode": mode, "lines": [line, {"desc": "y", "h": 1, "w": 1, "area": 1, "qty": 1, "rate": 5}]})
+        assert r.status_code == 400, (mode, r.text)
+
+
+def test_partner_shares_are_admin_only(client, admin, staff):
+    assert len(client.get("/api/bootstrap", headers=admin).json()["settings"]["partners"]) == 3
+    assert "partners" not in client.get("/api/bootstrap", headers=staff).json()["settings"]
+    three = [{"name": "A", "share": 50}, {"name": "B", "share": 30}, {"name": "C", "share": 20}]
+    assert client.patch("/api/settings", json={"partners": three}, headers=staff).status_code == 403
+    assert client.patch("/api/settings", json={"partners": three}, headers=admin).status_code == 200
+    bad = [{"name": "A", "share": 90}, {"name": "B", "share": 30}, {"name": "C", "share": 20}]
+    assert client.patch("/api/settings", json={"partners": bad}, headers=admin).status_code == 400

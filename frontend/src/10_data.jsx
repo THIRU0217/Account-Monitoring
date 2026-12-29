@@ -104,7 +104,16 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const isPro = i => i.docType === 'proforma';
 const salesOf = db => db.invoices.filter(i => !isPro(i));
 
+// Two kinds of new bill: factory (cutting, priced per sq.ft) and interior (height × width, or a fixed price). sqft/item are older bills.
+const MODE_LABEL = { factory:'Factory job work', interior:'Interior job work', sqft:'Sq.ft job work', item:'Item bill' };
+const hasHW = m => m === 'sqft' || m === 'interior';
+const isFactory = m => m === 'factory' || m === 'sqft';
 const lineOf = (l, mode) => {
+  if (mode === 'factory') return { ...l, sqft:num(l.area), amount:num(l.area) * num(l.rate) };
+  if (mode === 'interior') { // the area is used for the price only, it is never shown
+    const h = num(l.h), w = num(l.w);
+    return { ...l, sqft:0, amount:(h || w ? h * w : 1) * num(l.qty) * num(l.rate) };
+  }
   if (mode === 'sqft') {
     const sqft = num(l.w) * num(l.h) * num(l.qty);
     return { ...l, sqft, amount:sqft * num(l.rate) };
@@ -141,11 +150,11 @@ function orderOf(cols, order) {
   keys.forEach(k => { if (!seq.includes(k)) seq.splice(seq.includes('rate') ? seq.indexOf('rate') : seq.length, 0, k); });
   return seq;
 }
-const newLine = (mode, items, jobs) => mode === 'sqft'
-  ? { desc:items[0]?.name || '', pdesc:'', h:'', w:'', qty:1, rate:items[0]?.rate ?? 0, extra:{} }
-  : { desc:jobs[0]?.name || '', pdesc:'', qty:1, size:'', area:'', rate:jobs[0]?.rate ?? 0, extra:{} };
+const newLine = (mode, items) => mode === 'factory'
+  ? { desc:items[0]?.name || '', pdesc:'', qty:1, area:'', rate:items[0]?.rate ?? 0, extra:{} }
+  : { desc:'', pdesc:'', h:'', w:'', qty:1, rate:'', extra:{} };
 const blankDraft = (s, items, jobs, keep = {}) => ({
-  docType:'invoice', billType:'gst', mode:'sqft',
+  docType:'invoice', billType:'gst', mode:'factory',
   customer:'', address:'', phone:'', gstin:'',
   date:today(), gst:s.defaultGst, offer:'', advance:'', advanceMode:'',
   lines:[], ...keep,
@@ -240,7 +249,7 @@ function pendingList(db) {
 function dailyNotice(db) {
   const t = today(), r = rangeFor('month', t, 1);
   const eff = effectiveTarget(db, r.start, r.end), sug = suggestMonthly(db);
-  const target = eff ? eff.value : sug ? sug.monthly : 0;
+  const target = eff ? eff.value : suggestFor(sug, r); // same figure as the Target card
   const so = rangeStats(db, r.start, t);
   const daysLeft = diffDays(t, r.end) + 1;
   const remaining = Math.max(0, target - so.revenue);
@@ -279,7 +288,7 @@ const money = n => 'Rs. ' + (Math.round((+n || 0) * 100) / 100).toLocaleString('
 function makeInvoicePdf(inv, s) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit:'mm', format:'a4' });
-  const c = calc(inv), sq = inv.mode === 'sqft';
+  const c = calc(inv), sq = hasHW(inv.mode), mode = inv.mode;
   const W = 210, M = 14, R = W - M;
   const NAVY = [17, 27, 46], GOLD = [154, 116, 50], GOLDL = [223, 198, 148], GREY = [90, 96, 112], LINE = [232, 229, 223], SAND = [244, 243, 240];
   const logo = s.logo || DEFAULT_LOGO;
@@ -317,17 +326,17 @@ function makeInvoicePdf(inv, s) {
 
   // table: the columns come from this bill's own layout (extra and hidden columns chosen in Settings when it was made)
   const lay = inv.layout || {}, hid = lay.hidden || [], xcols = (lay.cols || []).filter(x => x.onBill);
-  const showP = !hid.includes('pdesc'), showSize = !sq && !hid.includes('size'), showArea = !sq && !hid.includes('area') && c.sqft > 0;
+  const showP = !hid.includes('pdesc'), showSize = mode === 'item' && !hid.includes('size'), showArea = mode === 'factory' || mode === 'sqft' || (mode === 'item' && !hid.includes('area') && c.sqft > 0);
   const defs = {
     desc:{ t:'Description', w:0, a:'l', desc:true },
-    hw:{ t:'H x W (ft)', w:18, a:'l', get:l => `${l.h || 0} x ${l.w || 0}` },
+    hw:{ t:'H x W (ft)', w:18, a:'l', get:l => num(l.h) || num(l.w) ? `${l.h || 0} x ${l.w || 0}` : '-' },
     size:{ t:'Size', w:26, a:'l', wrap:true, get:l => String(l.size || '-') },
     qty:{ t:'Qty', w:12, a:'r', get:l => String(l.qty || 0) },
     area:{ t:'Sq.ft', w:16, a:'r', get:l => sq || l.sqft ? l.sqft.toFixed(2) : '-' },
     rate:{ t:'Rate', w:25, a:'r', get:l => money(l.rate) },
     amount:{ t:'Amount', w:29, a:'r', bold:true, get:l => money(l.amount) },
   };
-  const on = { desc:true, hw:sq, size:showSize, qty:true, area:sq || showArea, rate:true, amount:true };
+  const on = { desc:true, hw:sq, size:showSize, qty:mode !== 'factory', area:showArea, rate:true, amount:true };
   xcols.forEach(x => { defs[x.key] = { t:x.label, w:0, a:x.type === 'number' ? 'r' : 'l', wrap:true, small:true, custom:true, get:l => String((l.extra || {})[x.key] ?? '') }; on[x.key] = true; });
   const cols = [{ t:'#', w:7, a:'l', get:(l, i) => String(i + 1) }, ...orderOf(lay.cols, lay.order).filter(id => on[id]).map(id => ({ ...defs[id] }))];
   const xw = xcols.length ? Math.max(12, Math.min(30, (R - M - cols.filter(k => !k.custom && !k.desc).reduce((a, k) => a + k.w, 0) - 34) / xcols.length)) : 0;
