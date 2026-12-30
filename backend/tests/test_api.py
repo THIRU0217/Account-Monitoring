@@ -182,7 +182,8 @@ def test_factory_and_interior_bills(client, admin, staff):
 
 
 def test_partner_shares_are_admin_only(client, admin, staff):
-    assert len(client.get("/api/bootstrap", headers=admin).json()["settings"]["partners"]) == 3
+    shares = client.get("/api/bootstrap", headers=admin).json()["settings"]["partners"]
+    assert [(p["name"], p["share"]) for p in shares] == [("A", 35), ("B", 35), ("C", 30)]
     assert "partners" not in client.get("/api/bootstrap", headers=staff).json()["settings"]
     three = [{"name": "A", "share": 50}, {"name": "B", "share": 30}, {"name": "C", "share": 20}]
     assert client.patch("/api/settings", json={"partners": three}, headers=staff).status_code == 403

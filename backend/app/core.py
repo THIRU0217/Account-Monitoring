@@ -26,7 +26,7 @@ DEFAULT_SETTINGS = {
     "customColumns": [], "hiddenColumns": [], "columnOrder": [],
     "paymentModes": ["Cash", "GPay", "PhonePe", "UPI", "Net banking", "Cash on delivery", "Cheque", "Card"],
     "terms": TERMS,
-    "partners": [{"name": "A", "share": 33.34}, {"name": "B", "share": 33.33}, {"name": "C", "share": 33.33}],
+    "partners": [{"name": "A", "share": 35}, {"name": "B", "share": 35}, {"name": "C", "share": 30}],
 }
 DEFAULT_ITEMS = [("16/MM-8/4-2/MM EB", 50), ("2/MM ACRYLIC + PVC", 70), ("16/MM-COM-0.5/MM EB (CARCASE)", 35),
                  ("16/MM-COM-0.8/MM EB (CARCASE)", 40), ("BACK PLY -12/MM-9/MM-6/MM", 25), ("MICA PRESSING 2-SIDE", 540),
